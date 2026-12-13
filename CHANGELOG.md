@@ -1,5 +1,20 @@
 # Change log
 
+## 1.1.1
+
+**Fixed**
+
+- The week list fits the round 480 screen. Before, the round edge cut the first
+  and last visible rows. The list is now narrower and starts lower, and it
+  shows three rows at a time.
+- A long condition name no longer runs into the wind. Names are cut to 16
+  characters with a dot-dot-dot, for example "Scattered Snow…".
+
+**Changed**
+
+- The sunrise, sunset and UV line in each week row is 21 px instead of 18 px.
+- The condition name and the wind are both 18 px.
+
 ## 1.1.0
 
 **New**

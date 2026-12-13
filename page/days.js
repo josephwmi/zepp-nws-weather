@@ -43,17 +43,17 @@ Page({
     const rows = days.map((day) => ({
       day: day.label,
       highLow: `${degree(day.hi)} / ${degree(day.lo)}`,
-      text: day.text || '',
+      text: shortForecast(day.text),
       rain: day.pop === null || day.pop === undefined ? '' : `${day.pop}% rain`,
       wind: day.windSpeed === null || day.windSpeed === undefined ? '' : `${day.windDir ? day.windDir + ' ' : ''}${day.windSpeed} ${unit.wind}`,
       sun: sunOf(day),
     }))
 
     createWidget(widget.SCROLL_LIST, {
-      x: px(18),
-      y: px(30),
-      w: px(444),
-      h: px(420),
+      x: px(50),
+      y: px(80),
+      w: px(380),
+      h: px(320),
       item_space: px(10),
       snap_to_center: true,
       item_config: [
@@ -62,12 +62,12 @@ Page({
           item_bg_color: COLORS.row,
           item_bg_radius: px(24),
           text_view: [
-            { x: px(22), y: px(6), w: px(96), h: px(30), color: COLORS.white, text_size: px(25), key: 'day' },
-            { x: px(122), y: px(8), w: px(148), h: px(28), color: COLORS.accent, text_size: px(23), key: 'highLow' },
-            { x: px(276), y: px(12), w: px(146), h: px(22), color: COLORS.grey, text_size: px(19), key: 'rain' },
-            { x: px(22), y: px(40), w: px(194), h: px(22), color: COLORS.grey, text_size: px(18), key: 'text' },
-            { x: px(222), y: px(40), w: px(198), h: px(22), color: COLORS.grey, text_size: px(18), key: 'wind' },
-            { x: px(22), y: px(66), w: px(400), h: px(22), color: COLORS.accent, text_size: px(18), key: 'sun' },
+            { x: px(20), y: px(6), w: px(88), h: px(30), color: COLORS.white, text_size: px(25), key: 'day' },
+            { x: px(112), y: px(8), w: px(126), h: px(28), color: COLORS.accent, text_size: px(23), key: 'highLow' },
+            { x: px(240), y: px(12), w: px(120), h: px(22), color: COLORS.grey, text_size: px(19), key: 'rain' },
+            { x: px(20), y: px(38), w: px(202), h: px(22), color: COLORS.grey, text_size: px(18), key: 'text' },
+            { x: px(226), y: px(38), w: px(136), h: px(22), color: COLORS.grey, text_size: px(18), key: 'wind' },
+            { x: px(20), y: px(62), w: px(342), h: px(26), color: COLORS.accent, text_size: px(21), key: 'sun' },
           ],
           text_view_count: 6,
         },
@@ -81,6 +81,19 @@ Page({
 
 function degree(value) {
   return value === null || value === undefined ? '--' : `${value}°`
+}
+
+// A condition name gets 16 characters, dot-dot-dot included. At 18 px that is
+// about 70% of the 202 px box, so a wider watch font still fits. Names cut on a
+// word, for example "Scattered Snow Showers" becomes "Scattered Snow...".
+const TEXT_MAX = 16
+
+function shortForecast(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim()
+  if (clean.length <= TEXT_MAX) return clean
+  const cut = clean.slice(0, TEXT_MAX - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > 5 ? cut.slice(0, space) : cut).trim()}…`
 }
 
 function sunOf(day) {
