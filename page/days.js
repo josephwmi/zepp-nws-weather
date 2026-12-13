@@ -83,10 +83,11 @@ function degree(value) {
   return value === null || value === undefined ? '--' : `${value}°`
 }
 
-// A condition name gets 16 characters, dot-dot-dot included. At 18 px that is
-// about 70% of the 202 px box, so a wider watch font still fits. Names cut on a
-// word, for example "Scattered Snow Showers" becomes "Scattered Snow...".
-const TEXT_MAX = 16
+// A condition name gets 19 characters, dot-dot-dot included. That keeps
+// "Snow Showers Likely" whole; at 18 px it fills 164 of the 202 px box, so a
+// wider watch font still fits. Longer names cut on a word, for example
+// "Scattered Snow Showers" becomes "Scattered Snow...".
+const TEXT_MAX = 19
 
 function shortForecast(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim()

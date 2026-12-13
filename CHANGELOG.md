@@ -1,5 +1,13 @@
 # Change log
 
+## 1.1.2
+
+**Changed**
+
+- A condition name in a week row keeps 19 characters instead of 16, so names
+  such as "Snow Showers Likely" show whole. A longer name still ends with a
+  dot-dot-dot, for example "Scattered Snow…".
+
 ## 1.1.1
 
 **Fixed**
