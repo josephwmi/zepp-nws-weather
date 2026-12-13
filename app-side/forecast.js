@@ -1,0 +1,310 @@
+/**
+ * Weather request and normalisation helpers.
+ *
+ * This file has no imports on purpose: the phone companion (app-side) bundles it,
+ * and tools/check-forecast.mjs loads it directly in Node to test the live APIs.
+ *
+ * Two providers, one output shape:
+ *   { source, sourceLabel, locationLabel,
+ *     unit: { temp, wind },
+ *     now:  { temp, feels, humidity, windSpeed, windDir, text, isDay, precip },
+ *     days: [ { date, label, hi, lo, pop, windSpeed, windDir, text, sunrise, sunset, uv } ],
+ *     alerts: [ { event, severity } ] }
+ */
+
+const NWS_BASE = 'https://api.weather.gov'
+const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
+
+// The NWS asks every caller to identify itself. Put your own contact in here.
+const USER_AGENT = 'ZeppWeather7d/1.0 (you@example.com)'
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export function nwsHeaders() {
+  return { 'User-Agent': USER_AGENT, Accept: 'application/geo+json' }
+}
+
+export function nwsPointsUrl(lat, lon) {
+  return `${NWS_BASE}/points/${lat.toFixed(4)},${lon.toFixed(4)}`
+}
+
+export function nwsAlertsUrl(lat, lon) {
+  return `${NWS_BASE}/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`
+}
+
+/** Open-Meteo gives sunrise, sunset and UV. NWS does not. */
+export function openMeteoSunUrl(lat, lon) {
+  const query = [
+    'daily=sunrise,sunset,uv_index_max',
+    'timezone=auto',
+    'forecast_days=7',
+    `latitude=${lat.toFixed(4)}`,
+    `longitude=${lon.toFixed(4)}`,
+  ].join('&')
+  return `${OPEN_METEO_BASE}?${query}`
+}
+
+export function openMeteoUrl(lat, lon) {
+  const query = [
+    'current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
+    'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max',
+    'timezone=auto',
+    'forecast_days=7',
+    `latitude=${lat.toFixed(4)}`,
+    `longitude=${lon.toFixed(4)}`,
+  ].join('&')
+  return `${OPEN_METEO_BASE}?${query}`
+}
+
+/** Ask NWS first. Use Open-Meteo when the point is outside the US or NWS fails. */
+export async function fetchForecast(getJson, lat, lon) {
+  const notes = []
+  try {
+    const point = await getJson(nwsPointsUrl(lat, lon), nwsHeaders())
+    const props = (point && point.properties) || {}
+    if (!props.forecast) throw new Error('no NWS grid for this point')
+
+    const forecast = await getJson(props.forecast, nwsHeaders())
+    let hourly = null
+    let alerts = null
+    try {
+      if (props.forecastHourly) hourly = await getJson(props.forecastHourly, nwsHeaders())
+    } catch (error) {
+      hourly = null
+    }
+    try {
+      alerts = await getJson(nwsAlertsUrl(lat, lon), nwsHeaders())
+    } catch (error) {
+      alerts = null
+    }
+    const data = normalizeNws({ point, forecast, hourly, alerts, lat, lon })
+    // NWS has no sunrise, sunset or UV value. Fill those from Open-Meteo.
+    // If that call fails, the NWS forecast is still good.
+    try {
+      const sun = await getJson(openMeteoSunUrl(lat, lon), {})
+      if (mergeSunAndUv(data.days, sun) > 0) data.sourceLabel = 'NWS + Open-Meteo'
+    } catch (error) {
+      // Keep the NWS data as it is.
+    }
+    return data
+  } catch (error) {
+    notes.push(`NWS: ${error && error.message ? error.message : error}`)
+  }
+
+  const json = await getJson(openMeteoUrl(lat, lon), {})
+  const data = normalizeOpenMeteo(json, lat, lon)
+  data.note = notes.join('; ')
+  return data
+}
+
+export function normalizeNws(input) {
+  const props = (input.point && input.point.properties) || {}
+  const fc = (input.forecast && input.forecast.properties) || {}
+  const periods = Array.isArray(fc.periods) ? fc.periods : []
+  const days = []
+
+  for (const period of periods) {
+    const date = String(period.startTime || '').slice(0, 10)
+    if (!date) continue
+    let day = days.find((item) => item.date === date)
+    if (!day) {
+      day = { date, label: weekday(date), hi: null, lo: null, pop: null, windSpeed: null, windDir: '', text: '' }
+      days.push(day)
+    }
+    const temp = numberOf(period.temperature)
+    if (period.isDaytime) {
+      if (temp !== null) day.hi = temp
+      if (period.shortForecast) day.text = period.shortForecast
+      day.windSpeed = windOf(period.windSpeed)
+      day.windDir = period.windDirection || ''
+    } else if (temp !== null) {
+      day.lo = temp
+      if (!day.text && period.shortForecast) day.text = period.shortForecast
+    }
+    day.pop = higher(day.pop, probabilityOf(period))
+  }
+
+  const tomorrow = days.slice(0, 7)
+  const now = nwsNow(input.hourly) || nwsNowFromDay(tomorrow[0])
+  const place = props.relativeLocation && props.relativeLocation.properties
+
+  return {
+    source: 'nws',
+    sourceLabel: 'NWS',
+    locationLabel: place
+      ? [place.city, place.state].filter(Boolean).join(', ')
+      : `${input.lat.toFixed(2)}, ${input.lon.toFixed(2)}`,
+    unit: { temp: 'F', wind: 'mph' },
+    now,
+    days: tomorrow,
+    alerts: nwsAlerts(input.alerts),
+  }
+}
+
+export function normalizeOpenMeteo(json, lat, lon) {
+  const daily = json.daily || {}
+  const current = json.current || {}
+  const times = Array.isArray(daily.time) ? daily.time : []
+  const days = []
+
+  for (let index = 0; index < times.length && days.length < 7; index += 1) {
+    days.push({
+      date: times[index],
+      label: weekday(times[index]),
+      hi: numberOf(at(daily.temperature_2m_max, index)),
+      lo: numberOf(at(daily.temperature_2m_min, index)),
+      pop: numberOf(at(daily.precipitation_probability_max, index)),
+      windSpeed: numberOf(at(daily.wind_speed_10m_max, index)),
+      windDir: '',
+      text: wmoText(at(daily.weather_code, index)),
+      sunrise: clockOf(at(daily.sunrise, index)),
+      sunset: clockOf(at(daily.sunset, index)),
+      uv: numberOf(at(daily.uv_index_max, index)),
+    })
+  }
+
+  const now = {
+    temp: numberOf(current.temperature_2m),
+    feels: numberOf(current.apparent_temperature),
+    humidity: numberOf(current.relative_humidity_2m),
+    windSpeed: numberOf(current.wind_speed_10m),
+    windDir: compassOf(current.wind_direction_10m),
+    text: wmoText(current.weather_code),
+    isDay: current.is_day !== 0,
+    precip: numberOf(current.precipitation),
+  }
+
+  return {
+    source: 'open-meteo',
+    sourceLabel: 'Open-Meteo',
+    locationLabel: `${Number(json.latitude || lat).toFixed(2)}, ${Number(json.longitude || lon).toFixed(2)}`,
+    unit: { temp: 'C', wind: 'km/h' },
+    now,
+    days,
+    alerts: [],
+  }
+}
+
+/** Copy sunrise, sunset and UV of each date into the day list. */
+export function mergeSunAndUv(days, json) {
+  const daily = (json && json.daily) || {}
+  const times = Array.isArray(daily.time) ? daily.time : []
+  let filled = 0
+  for (const day of days) {
+    const index = times.indexOf(day.date)
+    if (index < 0) continue
+    const sunrise = clockOf(at(daily.sunrise, index))
+    const sunset = clockOf(at(daily.sunset, index))
+    const uv = numberOf(at(daily.uv_index_max, index))
+    if (sunrise) {
+      day.sunrise = sunrise
+      filled += 1
+    }
+    if (sunset) day.sunset = sunset
+    if (uv !== null) day.uv = uv
+  }
+  return filled
+}
+
+export function wmoText(code) {
+  const value = Number(code)
+  if (!isFinite(value)) return ''
+  if (value === 0) return 'Clear'
+  if (value === 1) return 'Mostly Clear'
+  if (value === 2) return 'Partly Cloudy'
+  if (value === 3) return 'Overcast'
+  if (value === 45 || value === 48) return 'Fog'
+  if (value >= 51 && value <= 55) return 'Drizzle'
+  if (value === 56 || value === 57) return 'Freezing Drizzle'
+  if (value >= 61 && value <= 65) return 'Rain'
+  if (value === 66 || value === 67) return 'Freezing Rain'
+  if (value >= 71 && value <= 75) return 'Snow'
+  if (value === 77) return 'Snow Grains'
+  if (value >= 80 && value <= 82) return 'Rain Showers'
+  if (value === 85 || value === 86) return 'Snow Showers'
+  if (value === 95) return 'Thunderstorm'
+  if (value === 96 || value === 99) return 'Thunderstorm, Hail'
+  return 'Unknown'
+}
+
+export function compassOf(degrees) {
+  const value = Number(degrees)
+  if (!isFinite(value)) return ''
+  const points = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']
+  return points[Math.round(((value % 360) / 22.5)) % 16]
+}
+
+function numberOf(value) {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number') return Math.round(value)
+  const found = String(value).match(/-?\d+(\.\d+)?/g)
+  if (!found) return null
+  return Math.round(Math.max.apply(null, found.map(Number)))
+}
+
+function windOf(value) {
+  // "10 to 15 mph" - take the top of the range.
+  return numberOf(value)
+}
+
+function probabilityOf(period) {
+  return period.probabilityOfPrecipitation ? numberOf(period.probabilityOfPrecipitation.value) : null
+}
+
+function higher(a, b) {
+  if (b === null) return a
+  if (a === null) return b
+  return Math.max(a, b)
+}
+
+function at(list, index) {
+  return Array.isArray(list) ? list[index] : null
+}
+
+function clockOf(stamp) {
+  const text = String(stamp || '')
+  return text.length >= 16 ? text.slice(11, 16) : ''
+}
+
+function weekday(date) {
+  const value = new Date(`${date}T12:00:00Z`)
+  return isNaN(value.getTime()) ? String(date) : WEEKDAYS[value.getUTCDay()]
+}
+
+function nwsNow(hourly) {
+  const periods = hourly && hourly.properties && hourly.properties.periods
+  if (!Array.isArray(periods) || !periods.length) return null
+  const period = periods[0]
+  return {
+    temp: numberOf(period.temperature),
+    feels: numberOf(period.apparentTemperature),
+    humidity: period.relativeHumidity ? numberOf(period.relativeHumidity.value) : null,
+    windSpeed: windOf(period.windSpeed),
+    windDir: period.windDirection || '',
+    text: period.shortForecast || '',
+    isDay: period.isDaytime !== false,
+    precip: probabilityOf(period),
+  }
+}
+
+function nwsNowFromDay(day) {
+  if (!day) return null
+  return {
+    temp: day.hi,
+    feels: null,
+    humidity: null,
+    windSpeed: day.windSpeed,
+    windDir: day.windDir || '',
+    text: day.text || '',
+    isDay: true,
+    precip: day.pop,
+  }
+}
+
+function nwsAlerts(alerts) {
+  const features = alerts && Array.isArray(alerts.features) ? alerts.features : []
+  return features.slice(0, 3).map((feature) => {
+    const props = (feature && feature.properties) || {}
+    return { event: props.event || 'Alert', severity: props.severity || '' }
+  })
+}

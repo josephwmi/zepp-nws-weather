@@ -1,0 +1,69 @@
+// Live check of the provider layer: runs app-side/forecast.js in Node against the
+// real APIs, for a point inside the US and a point outside it.
+//
+//   node tools/check-forecast.mjs
+
+import { readFile } from 'node:fs/promises'
+
+const source = await readFile(new URL('../app-side/forecast.js', import.meta.url), 'utf8')
+const module = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { fetchForecast } = module
+
+async function getJson(url, headers) {
+  const response = await fetch(url, { headers: headers || {} })
+  const text = await response.text()
+  let body = text
+  try {
+    body = JSON.parse(text)
+  } catch (error) {
+    body = text
+  }
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}${body && body.title ? ' ' + body.title : ''}`)
+  }
+  return body
+}
+
+const places = [
+  ['Topeka, Kansas (NWS)', 39.0473, -95.6752],
+  ['London, United Kingdom (fallback)', 51.5072, -0.1276],
+]
+
+let failed = false
+
+for (const [label, lat, lon] of places) {
+  const forecast = await fetchForecast(getJson, lat, lon)
+  const now = forecast.now || {}
+  console.log(`\n=== ${label} ===`)
+  console.log(`source        : ${forecast.sourceLabel}${forecast.note ? `  (${forecast.note})` : ''}`)
+  console.log(`place         : ${forecast.locationLabel}`)
+  console.log(`now           : ${now.temp}°${forecast.unit.temp}, ${now.text}, humidity ${now.humidity}, ${now.windDir} ${now.windSpeed} ${forecast.unit.wind}`)
+  console.log(`days returned : ${forecast.days.length}`)
+  console.log(`alerts        : ${forecast.alerts.length}`)
+  for (const day of forecast.days) {
+    console.log(
+      `  ${day.date} ${day.label}  ${String(day.hi === null ? '--' : day.hi).padStart(4)} / ${String(day.lo === null ? '--' : day.lo).padStart(4)}  ${String(day.pop === null ? '--' : day.pop + '%').padStart(5)}  sun ${day.sunrise || '--'}-${day.sunset || '--'}  uv ${day.uv === null || day.uv === undefined ? '--' : day.uv}  ${day.text}`
+    )
+  }
+
+  if (forecast.days.length !== 7) {
+    console.error(`FAIL: expected 7 days, got ${forecast.days.length}`)
+    failed = true
+  }
+  if (now.temp === null || now.temp === undefined) {
+    console.error('FAIL: no current temperature')
+    failed = true
+  }
+  const today = forecast.days[0] || {}
+  if (!today.sunrise || !today.sunset) {
+    console.error('FAIL: no sunrise or sunset for today')
+    failed = true
+  }
+  if (today.uv === null || today.uv === undefined) {
+    console.error('FAIL: no UV for today')
+    failed = true
+  }
+}
+
+console.log(failed ? '\nCHECK FAILED' : '\nCHECK PASSED')
+process.exit(failed ? 1 : 0)
