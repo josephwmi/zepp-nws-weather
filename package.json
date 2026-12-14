@@ -9,7 +9,8 @@
     "build": "zeus build",
     "preview": "zeus preview",
     "check:forecast": "node tools/check-forecast.mjs",
-    "icon": "node tools/make-icon.mjs"
+    "icon": "node tools/make-icon.mjs",
+    "screens": "node tools/make-screens.mjs"
   },
   "dependencies": {
     "@zeppos/zml": "^0.0.50"

@@ -72,6 +72,8 @@ a lightning bolt. It writes three files:
 
 Run `node tools/make-icon.mjs` after you change the sizes or the colours.
 
+`npm run screens` redraws the eight store screens in `store/screens/` (360x360, transparent outside the screen); run it again after a layout change.
+
 ## Run and install
 
 ```bash
