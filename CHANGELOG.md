@@ -1,5 +1,18 @@
 # Change log
 
+## 1.1.3
+
+**Fixed**
+
+- The condition name on the main page no longer runs off the screen. It is now
+  cut in the same way as a week row name.
+
+**Changed**
+
+- One function shortens a condition name in both places. The main page keeps 22
+  characters at 25 px (271 of its 340 px). A week row keeps 19 characters at 18
+  px (165 of its 202 px).
+
 ## 1.1.2
 
 **Changed**

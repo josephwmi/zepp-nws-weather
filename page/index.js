@@ -5,6 +5,7 @@ import { push } from '@zos/router'
 import { Geolocation } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
 import { isFresh, loadCoords, loadForecast, saveCoords, saveForecast } from '../utils/cache'
+import { shortForecast } from '../utils/text'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -15,6 +16,10 @@ const COLORS = {
   button: 0x1f2b45,
   buttonPress: 0x2f4066,
 }
+
+// The condition line has 340 px at 25 px. 22 characters keeps
+// "Scattered Snow Showers" whole and fills 271 px of that box.
+const MAIN_TEXT_MAX = 22
 
 const BOX = {
   x: px(70),
@@ -160,7 +165,7 @@ Page(
 
       ui.loc.setProperty(prop.TEXT, forecast.locationLabel || '')
       ui.temp.setProperty(prop.TEXT, `${valueOr(now.temp, '--')}°${unit.temp}`)
-      ui.cond.setProperty(prop.TEXT, now.text || today.text || '')
+      ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', MAIN_TEXT_MAX))
       ui.hilo.setProperty(prop.TEXT, highLow(today))
       ui.wind.setProperty(prop.TEXT, windOf(now, unit, today))
       ui.extra.setProperty(prop.TEXT, feelsOf(now))

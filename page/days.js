@@ -2,6 +2,11 @@ import { createWidget, widget, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
 import { loadForecast } from '../utils/cache'
+import { shortForecast } from '../utils/text'
+
+// A row has 202 px for the condition at 18 px. 19 characters keeps
+// "Snow Showers Likely" whole and fills 165 px of that box.
+const ROW_TEXT_MAX = 19
 
 const COLORS = {
   bg: 0x0b1020,
@@ -43,7 +48,7 @@ Page({
     const rows = days.map((day) => ({
       day: day.label,
       highLow: `${degree(day.hi)} / ${degree(day.lo)}`,
-      text: shortForecast(day.text),
+      text: shortForecast(day.text, ROW_TEXT_MAX),
       rain: day.pop === null || day.pop === undefined ? '' : `${day.pop}% rain`,
       wind: day.windSpeed === null || day.windSpeed === undefined ? '' : `${day.windDir ? day.windDir + ' ' : ''}${day.windSpeed} ${unit.wind}`,
       sun: sunOf(day),
@@ -81,20 +86,6 @@ Page({
 
 function degree(value) {
   return value === null || value === undefined ? '--' : `${value}°`
-}
-
-// A condition name gets 19 characters, dot-dot-dot included. That keeps
-// "Snow Showers Likely" whole; at 18 px it fills 164 of the 202 px box, so a
-// wider watch font still fits. Longer names cut on a word, for example
-// "Scattered Snow Showers" becomes "Scattered Snow...".
-const TEXT_MAX = 19
-
-function shortForecast(text) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim()
-  if (clean.length <= TEXT_MAX) return clean
-  const cut = clean.slice(0, TEXT_MAX - 1)
-  const space = cut.lastIndexOf(' ')
-  return `${(space > 5 ? cut.slice(0, space) : cut).trim()}…`
 }
 
 function sunOf(day) {
