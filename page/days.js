@@ -1,6 +1,7 @@
 import { createWidget, widget, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
+import { push } from '@zos/router'
 import { loadForecast } from '../utils/cache'
 import { shortForecast } from '../utils/text'
 
@@ -80,6 +81,9 @@ Page({
       item_config_count: 1,
       data_array: rows,
       data_count: rows.length,
+      // A tap opens the NWS text forecast of the day. A day without text opens a
+      // page that says so, so the tap is never ignored.
+      item_click_func: (list, index) => days[index] && push({ url: 'page/text', params: { index } }),
     })
   },
 })

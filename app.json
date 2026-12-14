@@ -5,14 +5,14 @@
     "appName": "Weather 7d",
     "appType": "app",
     "version": {
-      "code": 5,
-      "name": "1.1.3"
+      "code": 6,
+      "name": "1.2.0"
     },
     "icon": "icon.png",
     "vender": "developer",
     "description": "Seven day forecast from the US National Weather Service, with Open-Meteo as a world-wide fallback"
   },
-  "permissions": ["device:os.geolocation", "device:os.local_storage"],
+  "permissions": ["data:os.device.info", "device:os.geolocation", "device:os.local_storage"],
   "runtime": {
     "apiVersion": {
       "compatible": "3.0",
@@ -24,7 +24,7 @@
     "common": {
       "module": {
         "page": {
-          "pages": ["page/index", "page/days"]
+          "pages": ["page/index", "page/days", "page/text"]
         },
         "app-side": {
           "path": "app-side/index"

@@ -48,7 +48,16 @@ Page(
 
       ui.loc = createWidget(widget.TEXT, { ...BOX, y: px(42), h: px(26), text_size: px(23), color: COLORS.grey, text: '' })
       ui.temp = createWidget(widget.TEXT, { ...BOX, y: px(70), h: px(88), text_size: px(68), color: COLORS.white, text: '--' })
-      ui.cond = createWidget(widget.TEXT, { ...BOX, y: px(160), h: px(30), text_size: px(25), color: COLORS.white, text: '' })
+      // A tap on the condition name opens today's NWS text forecast.
+      ui.cond = createWidget(widget.TEXT, {
+        ...BOX,
+        y: px(160),
+        h: px(30),
+        text_size: px(25),
+        color: COLORS.white,
+        text: '',
+        click_func: () => this.openText(),
+      })
       ui.hilo = createWidget(widget.TEXT, { ...BOX, y: px(192), h: px(26), text_size: px(23), color: COLORS.accent, text: '' })
       ui.wind = createWidget(widget.TEXT, { ...BOX, y: px(220), h: px(24), text_size: px(21), color: COLORS.grey, text: '' })
       ui.extra = createWidget(widget.TEXT, { ...BOX, y: px(246), h: px(24), text_size: px(21), color: COLORS.grey, text: '' })
@@ -108,6 +117,14 @@ Page(
       } catch (error) {
         this.geo = null
       }
+    },
+
+    // Today's text forecast: the same page the week rows open, with index 0.
+    openText() {
+      const forecast = this.state.forecast
+      const today = forecast && forecast.days && forecast.days[0]
+      if (!today) return
+      push({ url: 'page/text', params: { index: 0 } })
     },
 
     // A saved forecast under 30 minutes old is used again, unless `force` is set.
@@ -171,7 +188,9 @@ Page(
       ui.extra.setProperty(prop.TEXT, feelsOf(now))
       ui.sun.setProperty(prop.TEXT, sunOf(today))
       ui.alert.setProperty(prop.TEXT, alertOf(forecast))
-      ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${clockOf(forecast.savedAt)}${busy}${this.state.message ? ' - ' + this.state.message : ''}`)
+      // The label says whether today's text exists, so the tap is clear.
+      const textMark = today.detail ? ' (text)' : ' (no text)'
+      ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${clockOf(forecast.savedAt)}${busy}${this.state.message ? ' - ' + this.state.message : ''}${textMark}`)
     },
 
     onDestroy() {

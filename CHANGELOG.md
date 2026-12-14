@@ -1,5 +1,34 @@
 # Change log
 
+## 1.2.0
+
+**Added**
+
+- Tap a row in the week list to open the detailed NWS text forecast of that
+  day. A **Back** button returns to the week list. The page uses a smaller text
+  size for long texts, so a normal day forecast fits on one screen.
+- Tap the condition name on the main page to open today's text forecast. The
+  source line now ends with `(text)` or `(no text)`, so you know before you tap.
+- A day without text opens the text page too. The page says "NWS text not
+  available" and repeats the short condition, so a tap is never ignored.
+- The phone side now keeps the `detailedForecast` of each NWS day in the
+  forecast data, in the new `detail` field.
+
+**Fixed**
+
+- `app.json` now asks for `data:os.device.info`. Without it the new page could
+  not start: `getDeviceInfo()` threw `PERMISSION DENIED`.
+- `tools/patch-zml.mjs` renames one class field in `@zeppos/zml` that the watch
+  JavaScript engine reads as a setter and rejects. `npm install` runs the
+  script. Without the patch the simulator preview stops with
+  `SyntaxError: invalid property name`.
+
+**Changed**
+
+- The NWS User-Agent now holds a real contact address, as the NWS asks.
+- The text page uses the watch text wrap and a text size that fits the day, in
+  place of a scroll list with hand-cut lines.
+
 ## 1.1.3
 
 **Fixed**

@@ -8,15 +8,19 @@
  *   { source, sourceLabel, locationLabel,
  *     unit: { temp, wind },
  *     now:  { temp, feels, humidity, windSpeed, windDir, text, isDay, precip },
- *     days: [ { date, label, hi, lo, pop, windSpeed, windDir, text, sunrise, sunset, uv } ],
+ *     days: [ { date, label, hi, lo, pop, windSpeed, windDir, text, detail, sunrise, sunset, uv } ],
  *     alerts: [ { event, severity } ] }
+ *
+ * `detail` is the long NWS text forecast of the day, for example "Mostly cloudy,
+ * with a high near 52. Southwest wind around 12 mph." Only NWS gives it.
+ * Open-Meteo days have an empty `detail`.
  */
 
 const NWS_BASE = 'https://api.weather.gov'
 const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
 
-// The NWS asks every caller to identify itself. Put your own contact in here.
-const USER_AGENT = 'ZeppWeather7d/1.0 (you@example.com)'
+// The NWS asks every caller to identify itself in the User-Agent header.
+const USER_AGENT = 'ZeppWeather7d/1.2.0 (joewisdom@cherryhealth.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -108,7 +112,7 @@ export function normalizeNws(input) {
     if (!date) continue
     let day = days.find((item) => item.date === date)
     if (!day) {
-      day = { date, label: weekday(date), hi: null, lo: null, pop: null, windSpeed: null, windDir: '', text: '' }
+      day = { date, label: weekday(date), hi: null, lo: null, pop: null, windSpeed: null, windDir: '', text: '', detail: '' }
       days.push(day)
     }
     const temp = numberOf(period.temperature)
@@ -121,6 +125,9 @@ export function normalizeNws(input) {
       day.lo = temp
       if (!day.text && period.shortForecast) day.text = period.shortForecast
     }
+    // The daytime text describes the day. Use the night text only when the
+    // daytime period of that date is missing.
+    if (period.detailedForecast && (period.isDaytime || !day.detail)) day.detail = lineOf(period.detailedForecast)
     day.pop = higher(day.pop, probabilityOf(period))
   }
 
@@ -157,6 +164,7 @@ export function normalizeOpenMeteo(json, lat, lon) {
       windSpeed: numberOf(at(daily.wind_speed_10m_max, index)),
       windDir: '',
       text: wmoText(at(daily.weather_code, index)),
+      detail: '',
       sunrise: clockOf(at(daily.sunrise, index)),
       sunset: clockOf(at(daily.sunset, index)),
       uv: numberOf(at(daily.uv_index_max, index)),
@@ -249,6 +257,11 @@ function windOf(value) {
 
 function probabilityOf(period) {
   return period.probabilityOfPrecipitation ? numberOf(period.probabilityOfPrecipitation.value) : null
+}
+
+// One line of text: NWS sends line breaks and padding inside the value.
+function lineOf(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim()
 }
 
 function higher(a, b) {

@@ -46,6 +46,11 @@ for (const [label, lat, lon] of places) {
     )
   }
 
+  const withDetail = forecast.days.filter((day) => day.detail).length
+  console.log(`detail text   : ${withDetail} of ${forecast.days.length} days`)
+  const sample = forecast.days.find((day) => day.detail)
+  if (sample) console.log(`  e.g. ${sample.label}: ${sample.detail.slice(0, 100)}`)
+
   if (forecast.days.length !== 7) {
     console.error(`FAIL: expected 7 days, got ${forecast.days.length}`)
     failed = true
@@ -61,6 +66,10 @@ for (const [label, lat, lon] of places) {
   }
   if (today.uv === null || today.uv === undefined) {
     console.error('FAIL: no UV for today')
+    failed = true
+  }
+  if (forecast.source === 'nws' && withDetail === 0) {
+    console.error('FAIL: NWS gave no detailed text forecast')
     failed = true
   }
 }

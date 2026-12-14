@@ -67,9 +67,7 @@ function text(box) {
   (box.parent || stage).appendChild(d);
 }
 
-// Same boxes as page/index.js: 340 px wide, centred on the 480 px screen.
-const BOX = { x: 70, w: 340 };
-
+// Same boxes as page/index.js: 340 px wide at x 70, as on the 480 px screen.
 function mainPage(data) {
   text({ x: 70, y: 42, w: 340, h: 26, size: 23, color: C.grey, text: data.loc });
   text({ x: 70, y: 70, w: 340, h: 88, size: 68, color: C.white, text: data.temp });

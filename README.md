@@ -12,6 +12,12 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   and the UV index. The **7 days** button opens the full week list. Each week row
   shows the day, high and low, rain chance, weather, wind, sunrise, sunset and
   UV index.
+* Tap the condition name on the main page to read today's detailed NWS text
+  forecast, for example "Mostly cloudy, with a high near 52. Southwest wind
+  around 12 mph." The source line ends with `(text)` or `(no text)`, so you know
+  before you tap. The same text opens from a tap on a week row.
+* This text comes from NWS only. A day without text opens a page that says
+  "NWS text not available", so the tap is never ignored.
 * A saved forecast that is under 30 minutes old is used again. Long press the
   **7 days** button to get a new forecast at any time.
 
@@ -54,10 +60,15 @@ The request count is low:
 
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
-2. **Set your contact in the NWS User-Agent.** Open `app-side/forecast.js` and
-   change `USER_AGENT` to your own name or email. NWS uses it to contact you if
-   your traffic causes a problem. Requests without this header get HTTP 403.
-3. **Install the packages:** `npm install`.
+2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
+   `ZeppWeather7d/1.2.0 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
+   constant. NWS uses it to contact you if your traffic causes a problem.
+   Requests without this header get HTTP 403. Change the address if the contact
+   changes.
+3. **Install the packages:** `npm install`. The install also runs
+   `tools/patch-zml.mjs`, which renames one field of `@zeppos/zml` that the
+   watch JavaScript engine rejects. Without it the simulator preview stops with
+   `SyntaxError: invalid property name`.
 
 ## Icons
 
@@ -72,7 +83,7 @@ a lightning bolt. It writes three files:
 
 Run `node tools/make-icon.mjs` after you change the sizes or the colours.
 
-`npm run screens` redraws the eight store screens in `store/screens/` (360x360, transparent outside the screen); run it again after a layout change.
+`npm run screens` redraws the eight store screens in `store/screens/` (360x360, transparent outside the screen); run it again after a layout change. The script uses Chrome, or the program at the path in the `CHROME_BIN` variable, and stops with an error if it finds no Chrome.
 
 ## Run and install
 
@@ -116,6 +127,7 @@ app-side/index.js      phone side: HTTP requests, answers the watch
 app-side/forecast.js   URLs, normalisers, WMO text table (no imports)
 page/index.js          current conditions page
 page/days.js           seven day list page
+page/text.js           detailed NWS text forecast of one day
 utils/cache.js         storage of the forecast, its time stamp and the GPS fix
 tools/check-forecast.mjs  live API check
 store/icon-240.png     240x240 icon for the app store
