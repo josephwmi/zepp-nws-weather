@@ -1,4 +1,4 @@
-import { createWidget, widget, prop, align, text_style } from '@zos/ui'
+import { createWidget, widget, prop, align, text_style, getTextLayout } from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
 import { back } from '@zos/router'
 import { t } from '../utils/i18n'
@@ -29,13 +29,20 @@ Page({
     const say = (key, vars) => t(lang, key, vars)
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: width, h: height, color: COLORS.bg })
 
+    // Round screens narrow at the bottom. Keep both buttons inside the circle
+    // with a smaller height, text size and width than on square screens.
+    const round = width === height
     const margin = Math.round(width * 0.117)
     const contentW = width - margin * 2
-    const buttonH = Math.round(height * 0.096)
-    const gap = Math.round(width * 0.04)
-    const halfW = Math.round((contentW - gap) / 2)
+    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const gap = Math.round(width * (round ? 0.025 : 0.04))
+    const halfW = round ? Math.round(width * 0.1917) : Math.round((contentW - gap) / 2)
+    const buttonX = round ? Math.round((width - halfW * 2 - gap) / 2) : margin
     const buttonY = Math.round(height * 0.8625)
-    const buttonText = Math.round(width * 0.0458)
+    const buttonText = Math.round(width * (round ? 0.0417 : 0.0458))
+
+    const bodyY = Math.round(height * 0.2)
+    const bodyH = Math.round(height * 0.61)
 
     const pages = [
       {
@@ -85,13 +92,29 @@ Page({
       align_v: align.CENTER_V,
       text: pages[0].title,
     })
+    // Use the largest text size that keeps both pages inside the body box.
+    // Longer languages use a smaller size instead of clipping the last line.
+    const bodySizes = [0.035, 0.0325, 0.03].map((share) => Math.round(width * share))
+    const measure = (text, size) => {
+      const layout = getTextLayout(text, { text_size: size, text_width: contentW, wrapped: 1 })
+      return layout && layout.height ? layout.height : 0
+    }
+    const bodyLimit = bodyH - Math.max(2, Math.round(height * 0.01))
+    const bodySize =
+      bodySizes.find((size) =>
+        pages.every((item) =>
+          item.body
+            .split('\n')
+            .reduce((sum, line) => sum + measure(line, size), 0) <= bodyLimit
+        )
+      ) || bodySizes[bodySizes.length - 1]
     const bodyWidget = createWidget(widget.TEXT, {
       x: margin,
-      y: Math.round(height * 0.2),
+      y: bodyY,
       w: contentW,
-      h: Math.round(height * 0.61),
+      h: bodyH,
       color: COLORS.white,
-      text_size: Math.round(width * 0.035),
+      text_size: bodySize,
       align_h: align.LEFT,
       align_v: align.TOP,
       text_style: text_style.WRAP,
@@ -113,9 +136,9 @@ Page({
         click_func: click,
       })
 
-    showButton(margin, say('back'), () => back())
+    showButton(buttonX, say('back'), () => back())
     let page = 0
-    const nextButton = showButton(margin + halfW + gap, say('next'), () => {
+    const nextButton = showButton(buttonX + halfW + gap, say('next'), () => {
       if (page < pages.length - 1) {
         page += 1
         paint()

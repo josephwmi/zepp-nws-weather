@@ -1,5 +1,18 @@
 # Change log
 
+## 1.4.1
+
+**Fixed**
+
+- Help and NWS text page buttons fit the 480 px round screen. The buttons are
+  smaller on round screens, so the circle edge no longer cuts them.
+- Long Help text in German, Spanish and French uses a smaller text size when
+  needed, so the last line stays on screen.
+
+**Changed**
+
+- The version number is 1.4.1, code 11.
+
 ## 1.4.0
 
 **Added**

@@ -54,7 +54,15 @@ Page({
     // fits a 480 px round watch and a 390 px square watch.
     const margin = Math.round(width * 0.117)
     const contentW = width - margin * 2
-    const buttonH = Math.round(height * 0.096)
+    // Round screens narrow at the bottom. Keep both page buttons inside the
+    // circle with a smaller height, text size and width than on square screens.
+    const round = width === height
+    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const buttonY = Math.round(height * 0.8625)
+    const buttonText = Math.round(width * (round ? 0.0417 : 0.0458))
+    const gap = Math.round(width * (round ? 0.025 : 0.04))
+    const halfW = round ? Math.round(width * 0.1917) : Math.round((contentW - gap) / 2)
+    const sideX = round ? Math.round((width - halfW * 2 - gap) / 2) : margin
 
     const day = this.state.day
     const detail = day && day.detail ? day.detail : ''
@@ -103,10 +111,6 @@ Page({
       const size = Math.round(width * (this.settings.big ? 0.043 : 0.0375))
       const lineHeight = Math.max(1, heightOf(size, 'X'))
       const pages = sectionPages(sections, box.h, size, heightOf, lineHeight)
-      const buttonY = Math.round(height * 0.8625)
-      const buttonText = Math.round(width * 0.0458)
-      const gap = Math.round(width * 0.04)
-      const halfW = Math.round((contentW - gap) / 2)
       let page = 0
       let bodyWidgets = []
       let nextButton = null
@@ -160,9 +164,9 @@ Page({
         const buttonW = Math.round(width * 0.292)
         showBack(Math.round((width - buttonW) / 2), buttonW)
       } else {
-        showBack(margin, halfW)
+        showBack(sideX, halfW)
         nextButton = createWidget(widget.BUTTON, {
-          x: margin + halfW + gap,
+          x: sideX + halfW + gap,
           y: buttonY,
           w: halfW,
           h: buttonH,
@@ -207,8 +211,6 @@ Page({
       text: pages[0],
     })
 
-    const buttonY = Math.round(height * 0.8625)
-    const buttonText = Math.round(width * 0.0458)
     const showBack = (x, w) =>
       createWidget(widget.BUTTON, {
         x,
@@ -230,11 +232,9 @@ Page({
       return
     }
 
-    const gap = Math.round(width * 0.04)
-    const halfW = Math.round((contentW - gap) / 2)
     let page = 0
     const nextButton = createWidget(widget.BUTTON, {
-      x: margin + halfW + gap,
+      x: sideX + halfW + gap,
       y: buttonY,
       w: halfW,
       h: buttonH,
@@ -253,7 +253,7 @@ Page({
         }
       },
     })
-    showBack(margin, halfW)
+    showBack(sideX, halfW)
 
     const paint = () => {
       textWidget.setProperty(prop.TEXT, pages[page])
