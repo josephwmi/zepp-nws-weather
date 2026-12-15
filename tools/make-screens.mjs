@@ -77,6 +77,8 @@ function mainPage(data) {
   text({ x: 70, y: 246, w: 340, h: 24, size: 21, color: C.grey, text: data.extra });
   text({ x: 70, y: 272, w: 340, h: 24, size: 21, color: C.accent, text: data.sun });
   text({ x: 70, y: 298, w: 340, h: 50, size: 20, color: C.warn, text: data.alert, wrap: true });
+  // The rain line for the next hour takes the alert place when there is no alert.
+  text({ x: 70, y: 311, w: 340, h: 26, size: 21, color: C.accent, text: data.rain });
   text({ x: 70, y: 350, w: 340, h: 22, size: 18, color: C.grey, text: data.source });
   var b = document.createElement('div');
   b.className = 'btn';
@@ -114,11 +116,12 @@ var NOW = {
   cond: 'Mostly Cloudy',
   hilo: 'H 52\u00b0   L 44\u00b0   60% rain',
   wind: 'SW 12 mph   max 18 mph',
-  extra: 'Feels 45\u00b0   82% hum',
-  sun: 'Rise 07:42  Set 16:21  UV 1',
+  extra: 'Feels 45\u00b0   82% hum   Dew 41\u00b0',
+  sun: 'Rise 07:42 Set 16:21 UV 1 AQI 42',
   alert: '',
+  rain: 'No rain in the next hour',
   // The source line ends with the text mark that page/index.js adds.
-  source: 'NWS + Open-Meteo 14:25 (text)'
+  source: 'NWS+Open-Meteo 14:25 (text)'
 };
 
 var ALERT = {
@@ -127,17 +130,18 @@ var ALERT = {
   cond: 'Scattered Snow Showers',
   hilo: 'H 33\u00b0   L 17\u00b0   40% rain',
   wind: 'N 18 mph   max 26 mph',
-  extra: 'Feels 18\u00b0   71% hum',
-  sun: 'Rise 07:11  Set 16:38  UV 2',
+  extra: 'Feels 18\u00b0   71% hum   Dew 9\u00b0',
+  sun: 'Rise 07:11 Set 16:38 UV 2 AQI 61',
   alert: '! Winter Weather Advisory',
+  rain: '',
   // NWS is down here, so only Open-Meteo data exists and there is no text.
-  source: 'NWS 09:40 - NWS down (no text)'
+  source: 'Open-Meteo - NWS down (no text)'
 };
 
 // What render() shows before the first forecast: '--' and the message only.
 var EMPTY = {
   loc: '', temp: '--', cond: 'Waiting for GPS', hilo: '', wind: '', extra: '',
-  sun: '', alert: '', source: ''
+  sun: '', alert: '', rain: '', source: ''
 };
 
 var ROWS = [

@@ -2,10 +2,14 @@ import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
 import { push } from '@zos/router'
-import { Geolocation } from '@zos/sensor'
+import { Geolocation, Vibrator, VIBRATOR_SCENE_SHORT_STRONG } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
-import { isFresh, loadCoords, loadForecast, saveCoords, saveForecast } from '../utils/cache'
+import { FRESH_MS, isFresh, loadCoords, loadForecast, saveCoords, saveForecast } from '../utils/cache'
 import { shortForecast } from '../utils/text'
+import { t } from '../utils/i18n'
+import { displayUnits } from '../utils/units'
+import { loadSettings } from '../utils/settings'
+import { ageText, newAlertEvents, nowcastText } from '../utils/format'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -17,15 +21,46 @@ const COLORS = {
   buttonPress: 0x2f4066,
 }
 
-// The condition line has 340 px at 25 px. 22 characters keeps
-// "Scattered Snow Showers" whole and fills 271 px of that box.
+// The condition line has 340 px. 22 characters at 25 px keeps
+// "Scattered Snow Showers" whole. The large text layout uses 32 px, so it
+// keeps fewer characters.
 const MAIN_TEXT_MAX = 22
+const BIG_TEXT_MAX = 17
 
 const BOX = {
   x: px(70),
   w: px(340),
   align_h: align.CENTER_H,
   align_v: align.CENTER_V,
+}
+
+// Main page boxes in design units (480 wide), the same units as px().
+const NORMAL = {
+  loc: { y: 42, h: 26, s: 23 },
+  temp: { y: 70, h: 88, s: 68 },
+  cond: { y: 160, h: 30, s: 25 },
+  hilo: { y: 192, h: 26, s: 23 },
+  wind: { y: 220, h: 24, s: 21 },
+  extra: { y: 246, h: 24, s: 21 },
+  sun: { y: 272, h: 24, s: 21 },
+  alert: { y: 298, h: 50, s: 20 },
+  rain: { y: 311, h: 26, s: 21 },
+  source: { y: 350, h: 22, s: 18 },
+  button: { y: 378, h: 52, s: 23 },
+}
+
+// The large text layout has bigger letters and fewer lines: the feel
+// temperature, humidity, dew point, sun times, UV, air quality and rain line
+// stay on the normal layout only.
+const BIG = {
+  loc: { y: 36, h: 28, s: 26 },
+  temp: { y: 66, h: 96, s: 82 },
+  cond: { y: 164, h: 38, s: 32 },
+  hilo: { y: 206, h: 30, s: 26 },
+  wind: { y: 240, h: 28, s: 24 },
+  alert: { y: 276, h: 56, s: 22 },
+  source: { y: 344, h: 24, s: 20 },
+  button: { y: 378, h: 52, s: 26 },
 }
 
 const ui = {}
@@ -35,65 +70,86 @@ Page(
     state: { forecast: null, coords: null, message: '', busy: false },
 
     onInit() {
+      this.settings = loadSettings()
       this.state.coords = loadCoords()
       this.state.forecast = loadForecast()
-      this.state.message = this.state.forecast ? '' : 'Locating'
+      // Message keys for utils/i18n.js, for example 'locating' or 'nwsDown'.
+      this.state.message = this.state.forecast ? '' : 'locating'
       this.geo = null
       this.onGeo = null
     },
 
     build() {
       const screen = getDeviceInfo()
+      const L = this.settings.big ? BIG : NORMAL
       createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
 
-      ui.loc = createWidget(widget.TEXT, { ...BOX, y: px(42), h: px(26), text_size: px(23), color: COLORS.grey, text: '' })
-      ui.temp = createWidget(widget.TEXT, { ...BOX, y: px(70), h: px(88), text_size: px(68), color: COLORS.white, text: '--' })
+      // A tap on the place name opens the places and settings page.
+      ui.loc = createWidget(widget.TEXT, { ...BOX, ...rect(L.loc), text_size: px(L.loc.s), color: COLORS.grey, text: '', click_func: () => push({ url: 'page/menu' }) })
+      // A tap on the temperature opens the next 12 hours.
+      ui.temp = createWidget(widget.TEXT, { ...BOX, ...rect(L.temp), text_size: px(L.temp.s), color: COLORS.white, text: '--', click_func: () => this.openHours() })
       // A tap on the condition name opens today's NWS text forecast.
       ui.cond = createWidget(widget.TEXT, {
         ...BOX,
-        y: px(160),
-        h: px(30),
-        text_size: px(25),
+        ...rect(L.cond),
+        text_size: px(L.cond.s),
         color: COLORS.white,
         text: '',
         click_func: () => this.openText(),
       })
-      ui.hilo = createWidget(widget.TEXT, { ...BOX, y: px(192), h: px(26), text_size: px(23), color: COLORS.accent, text: '' })
-      ui.wind = createWidget(widget.TEXT, { ...BOX, y: px(220), h: px(24), text_size: px(21), color: COLORS.grey, text: '' })
-      ui.extra = createWidget(widget.TEXT, { ...BOX, y: px(246), h: px(24), text_size: px(21), color: COLORS.grey, text: '' })
-      ui.sun = createWidget(widget.TEXT, { ...BOX, y: px(272), h: px(24), text_size: px(21), color: COLORS.accent, text: '' })
+      ui.hilo = createWidget(widget.TEXT, { ...BOX, ...rect(L.hilo), text_size: px(L.hilo.s), color: COLORS.accent, text: '' })
+      ui.wind = createWidget(widget.TEXT, { ...BOX, ...rect(L.wind), text_size: px(L.wind.s), color: COLORS.grey, text: '' })
+      ui.extra = L.extra
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.extra), text_size: px(L.extra.s), color: COLORS.grey, text: '' })
+        : null
+      ui.sun = L.sun
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.sun), text_size: px(L.sun.s), color: COLORS.accent, text: '' })
+        : null
       ui.alert = createWidget(widget.TEXT, {
         ...BOX,
-        y: px(298),
-        h: px(50),
-        text_size: px(20),
+        ...rect(L.alert),
+        text_size: px(L.alert.s),
         color: COLORS.warn,
         text_style: text_style.WRAP,
         text: '',
       })
-      ui.source = createWidget(widget.TEXT, { ...BOX, y: px(350), h: px(22), text_size: px(18), color: COLORS.grey, text: '' })
+      ui.rain = L.rain
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
+        : null
+      // A tap on the source line gets a new forecast.
+      ui.source = createWidget(widget.TEXT, {
+        ...BOX,
+        ...rect(L.source),
+        text_size: px(L.source.s),
+        color: COLORS.grey,
+        text: '',
+        click_func: () => this.loadWeather(true),
+      })
 
       createWidget(widget.BUTTON, {
         x: px(120),
-        y: px(378),
+        y: px(L.button.y),
         w: px(240),
-        h: px(52),
-        radius: px(26),
+        h: px(L.button.h),
+        radius: px(L.button.h / 2),
         normal_color: COLORS.button,
         press_color: COLORS.buttonPress,
         color: COLORS.white,
-        text_size: px(23),
-        text: '7 days',
+        text_size: px(L.button.s),
+        text: t(this.settings.lang, 'days7'),
         click_func: () => push({ url: 'page/days' }),
         longpress_func: () => this.loadWeather(true),
       })
 
       this.render()
+      // The week list and the unit setting are ready before the first GPS fix.
       this.startLocation()
       this.loadWeather(false)
     },
 
+    // The watch follows the GPS unless the user picked a saved place.
     startLocation() {
+      if (this.settings.place === 'pinned') return
       try {
         this.geo = new Geolocation()
         this.onGeo = () => {
@@ -127,6 +183,11 @@ Page(
       push({ url: 'page/text', params: { index: 0 } })
     },
 
+    openHours() {
+      if (!this.state.forecast) return
+      push({ url: 'page/hours' })
+    },
+
     // A saved forecast under 30 minutes old is used again, unless `force` is set.
     loadWeather(force) {
       if (!force && isFresh(this.state.forecast)) return
@@ -134,7 +195,7 @@ Page(
 
       const coords = this.state.coords
       if (!coords) {
-        this.state.message = 'Waiting for GPS'
+        this.state.message = 'waitingGps'
         this.render()
         return
       }
@@ -146,14 +207,21 @@ Page(
       this.request({ method: 'WEATHER_GET', params: { lat: coords.lat, lon: coords.lon } }, { timeout: 30000 })
         .then((reply) => {
           if (reply && reply.ok && reply.data) {
-            this.state.forecast = saveForecast(reply.data)
-            this.state.message = reply.data.note ? 'NWS down' : ''
+            const previous = this.state.forecast
+            const stored = saveForecast(reply.data)
+            // Vibrate when a warning appears that the last forecast did not have.
+            if (newAlertEvents(previous, stored).length) vibrate()
+            this.state.forecast = stored
+            // Outside the US the NWS has no grid (HTTP 404). That is not a
+            // failure the user must see, so only other notes show a message.
+            const note = reply.data.note || ''
+            this.state.message = note && note.indexOf('404') < 0 ? 'nwsDown' : ''
           } else {
-            this.state.message = (reply && reply.error) || 'Weather error'
+            this.state.message = 'weatherErr'
           }
         })
         .catch(() => {
-          this.state.message = 'Phone not connected'
+          this.state.message = 'phoneOff'
         })
         .then(() => {
           this.state.busy = false
@@ -162,35 +230,46 @@ Page(
     },
 
     render() {
+      const lang = this.settings.lang
+      const say = (key, vars) => t(lang, key, vars)
       const forecast = this.state.forecast
       if (!forecast) {
         ui.temp.setProperty(prop.TEXT, '--')
-        ui.cond.setProperty(prop.TEXT, this.state.message || 'No data')
-        ui.hilo.setProperty(prop.TEXT, '')
-        ui.wind.setProperty(prop.TEXT, '')
-        ui.extra.setProperty(prop.TEXT, '')
-        ui.sun.setProperty(prop.TEXT, '')
-        ui.alert.setProperty(prop.TEXT, '')
+        ui.cond.setProperty(prop.TEXT, this.state.message ? say(this.state.message) : say('noData'))
+        setText(ui.hilo, '')
+        setText(ui.wind, '')
+        setText(ui.extra, '')
+        setText(ui.sun, '')
+        setText(ui.alert, '')
+        setText(ui.rain, '')
         ui.source.setProperty(prop.TEXT, '')
         return
       }
 
-      const unit = forecast.unit || { temp: 'F', wind: 'mph' }
+      const u = displayUnits(forecast, this.settings.units)
       const now = forecast.now || {}
       const today = (forecast.days && forecast.days[0]) || {}
-      const busy = this.state.busy ? ' updating' : ''
+      const busy = this.state.busy ? say('updating') : ''
+      const condMax = this.settings.big ? BIG_TEXT_MAX : MAIN_TEXT_MAX
 
       ui.loc.setProperty(prop.TEXT, forecast.locationLabel || '')
-      ui.temp.setProperty(prop.TEXT, `${valueOr(now.temp, '--')}°${unit.temp}`)
-      ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', MAIN_TEXT_MAX))
-      ui.hilo.setProperty(prop.TEXT, highLow(today))
-      ui.wind.setProperty(prop.TEXT, windOf(now, unit, today))
-      ui.extra.setProperty(prop.TEXT, feelsOf(now))
-      ui.sun.setProperty(prop.TEXT, sunOf(today))
-      ui.alert.setProperty(prop.TEXT, alertOf(forecast))
-      // The label says whether today's text exists, so the tap is clear.
-      const textMark = today.detail ? ' (text)' : ' (no text)'
-      ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${clockOf(forecast.savedAt)}${busy}${this.state.message ? ' - ' + this.state.message : ''}${textMark}`)
+      ui.temp.setProperty(prop.TEXT, `${degreeOf(u.tempOf(now.temp))}${u.temp}`)
+      ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', condMax))
+      ui.hilo.setProperty(prop.TEXT, highLow(today, u, say))
+      ui.wind.setProperty(prop.TEXT, windOf(now, u, today, say))
+      setText(ui.extra, feelsOf(now, u, say))
+      setText(ui.sun, sunOf(today, forecast.aqi, say))
+      const alert = alertOf(forecast)
+      const rain = alert ? '' : nowcastText(forecast.nowcast, say)
+      ui.alert.setProperty(prop.TEXT, alert)
+      setText(ui.rain, rain)
+      // The label says whether today's text exists, so the tap is clear. When the
+      // forecast is old it shows the age instead of the time, for example
+      // "NWS · 2 h old (text)". A problem message takes that place too.
+      const textMark = today.detail ? say('textMark') : say('noTextMark')
+      const age = ageText(forecast.savedAt, Date.now(), FRESH_MS, say)
+      const status = this.state.message ? ` - ${say(this.state.message)}` : age ? ` · ${age}` : clockOf(forecast.savedAt)
+      ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${status}${busy}${textMark}`)
     },
 
     onDestroy() {
@@ -206,41 +285,66 @@ Page(
   })
 )
 
-function valueOr(value, fallback) {
-  return value === null || value === undefined ? fallback : String(value)
+function rect(box) {
+  return { y: px(box.y), h: px(box.h) }
 }
 
-function highLow(day) {
+function setText(w, value) {
+  if (w) w.setProperty(prop.TEXT, value)
+}
+
+function vibrate() {
+  try {
+    const vibrator = new Vibrator()
+    vibrator.setMode({ mode: VIBRATOR_SCENE_SHORT_STRONG })
+    vibrator.start()
+  } catch (error) {
+    // No vibration motor: the alert line on the screen is enough.
+  }
+}
+
+function degreeOf(value) {
+  return value === null || value === undefined ? '--' : `${value}°`
+}
+
+function highLow(day, u, say) {
   if (!day) return ''
   const parts = []
-  if (day.hi !== null && day.hi !== undefined) parts.push(`H ${day.hi}°`)
-  if (day.lo !== null && day.lo !== undefined) parts.push(`L ${day.lo}°`)
-  if (day.pop !== null && day.pop !== undefined) parts.push(`${day.pop}% rain`)
+  if (day.hi !== null && day.hi !== undefined) parts.push(say('hi', { v: u.tempOf(day.hi) }))
+  if (day.lo !== null && day.lo !== undefined) parts.push(say('lo', { v: u.tempOf(day.lo) }))
+  if (day.pop !== null && day.pop !== undefined) parts.push(say('rainPct', { v: day.pop }))
   return parts.join('   ')
 }
 
-function windOf(now, unit, today) {
-  if (now.windSpeed === null || now.windSpeed === undefined) return ''
+function windOf(now, u, today, say) {
+  const speed = u.speedOf(now.windSpeed)
+  if (speed === null) return ''
   const direction = now.windDir ? `${now.windDir} ` : ''
-  const top = today && today.windSpeed
-  const topText = top === null || top === undefined ? '' : `   max ${top} ${unit.wind}`
-  return `${direction}${now.windSpeed} ${unit.wind}${topText}`
+  const top = u.speedOf(today && today.windSpeed)
+  const topText = top === null ? '' : `   ${say('maxWind', { v: top, u: u.wind })}`
+  return `${direction}${speed} ${u.wind}${topText}`
 }
 
-function sunOf(day) {
+// Normal layout only: feel temperature, humidity and dew point.
+function feelsOf(now, u, say) {
+  const parts = []
+  const feels = u.tempOf(now.feels)
+  if (feels !== null && feels !== now.temp) parts.push(say('feels', { v: feels }))
+  if (now.humidity !== null && now.humidity !== undefined) parts.push(say('hum', { v: now.humidity }))
+  const dew = u.tempOf(now.dewPoint)
+  if (dew !== null) parts.push(say('dew', { v: dew }))
+  return parts.join('   ')
+}
+
+// Normal layout only: sunrise, sunset, UV index and air quality, in one line.
+function sunOf(day, aqi, say) {
   if (!day) return ''
   const parts = []
-  if (day.sunrise) parts.push(`Rise ${day.sunrise}`)
-  if (day.sunset) parts.push(`Set ${day.sunset}`)
-  if (day.uv !== null && day.uv !== undefined) parts.push(`UV ${day.uv}`)
-  return parts.join('  ')
-}
-
-function feelsOf(now) {
-  const parts = []
-  if (now.feels !== null && now.feels !== undefined && now.feels !== now.temp) parts.push(`Feels ${now.feels}°`)
-  if (now.humidity !== null && now.humidity !== undefined) parts.push(`${now.humidity}% hum`)
-  return parts.join('   ')
+  if (day.sunrise) parts.push(say('rise', { v: day.sunrise }))
+  if (day.sunset) parts.push(say('set', { v: day.sunset }))
+  if (day.uv !== null && day.uv !== undefined) parts.push(say('uv', { v: day.uv }))
+  if (aqi !== null && aqi !== undefined) parts.push(say('aqi', { v: aqi }))
+  return parts.join(' ')
 }
 
 function alertOf(forecast) {

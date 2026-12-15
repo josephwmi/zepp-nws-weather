@@ -37,7 +37,10 @@ for (const [label, lat, lon] of places) {
   console.log(`\n=== ${label} ===`)
   console.log(`source        : ${forecast.sourceLabel}${forecast.note ? `  (${forecast.note})` : ''}`)
   console.log(`place         : ${forecast.locationLabel}`)
-  console.log(`now           : ${now.temp}°${forecast.unit.temp}, ${now.text}, humidity ${now.humidity}, ${now.windDir} ${now.windSpeed} ${forecast.unit.wind}`)
+  console.log(`now           : ${now.temp}°${forecast.unit.temp}, ${now.text}, humidity ${now.humidity}, dew ${now.dewPoint}°${forecast.unit.temp}, ${now.windDir} ${now.windSpeed} ${forecast.unit.wind}`)
+  console.log(`hours         : ${(forecast.hours || []).length}  first ${(forecast.hours && forecast.hours[0] && forecast.hours[0].time) || '--'}`)
+  console.log(`nowcast mm/15 : ${forecast.nowcast ? forecast.nowcast.join(', ') : 'none'}`)
+  console.log(`air quality   : ${forecast.aqi === null || forecast.aqi === undefined ? 'none' : 'US AQI ' + forecast.aqi}`)
   console.log(`days returned : ${forecast.days.length}`)
   console.log(`alerts        : ${forecast.alerts.length}`)
   for (const day of forecast.days) {
@@ -70,6 +73,14 @@ for (const [label, lat, lon] of places) {
   }
   if (forecast.source === 'nws' && withDetail === 0) {
     console.error('FAIL: NWS gave no detailed text forecast')
+    failed = true
+  }
+  if (!Array.isArray(forecast.hours) || forecast.hours.length < 6) {
+    console.error(`FAIL: expected hourly data, got ${forecast.hours ? forecast.hours.length : 0} hours`)
+    failed = true
+  }
+  if (!Array.isArray(forecast.nowcast) || forecast.nowcast.length !== 4) {
+    console.error('FAIL: expected 4 rain nowcast steps for the next 60 minutes')
     failed = true
   }
 }

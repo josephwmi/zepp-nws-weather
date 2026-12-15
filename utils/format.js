@@ -1,0 +1,67 @@
+// Text that the pages make from the forecast numbers.
+// No imports on purpose, so tools/test.mjs can load it in Node.
+
+/**
+ * One line about rain in the next 60 minutes. `steps` holds the rain in mm for
+ * each of the next four 15-minute slots. A slot under 0.1 mm counts as dry.
+ * Returns '' when there is no nowcast data.
+ */
+export function nowcastText(steps, t) {
+  if (!Array.isArray(steps) || !steps.length) return ''
+  const wet = 0.1
+  let start = -1
+  for (let i = 0; i < steps.length; i += 1) {
+    if (Number(steps[i]) >= wet) {
+      start = i
+      break
+    }
+  }
+  if (start < 0) return t('rainNone')
+  if (start === 0) {
+    let end = steps.length
+    for (let i = 0; i < steps.length; i += 1) {
+      if (Number(steps[i]) < wet) {
+        end = i
+        break
+      }
+    }
+    if (end >= steps.length) return t('rainNowAll')
+    return t('rainNowStops', { n: end * 15 })
+  }
+  return t('rainIn', { n: start * 15 })
+}
+
+/** Age line for a forecast older than the fresh window, or '' when it is fresh. */
+export function ageText(savedAt, now, freshMs, t) {
+  if (!savedAt) return ''
+  const age = Number(now) - Number(savedAt)
+  if (!isFinite(age) || age <= freshMs) return ''
+  const minutes = Math.round(age / 60000)
+  if (minutes < 60) return t('ageMin', { n: Math.max(1, minutes) })
+  return t('ageHour', { n: Math.max(1, Math.round(minutes / 60)) })
+}
+
+/** Alert event names of the new forecast that the old forecast did not have. */
+export function newAlertEvents(previous, next) {
+  const before = (previous && Array.isArray(previous.alerts) && previous.alerts) || []
+  const after = (next && Array.isArray(next.alerts) && next.alerts) || []
+  const known = before.map((alert) => String(alert && alert.event ? alert.event : ''))
+  return after
+    .map((alert) => String(alert && alert.event ? alert.event : ''))
+    .filter((event) => event && known.indexOf(event) < 0)
+}
+
+/** Saved places: no more than MAX_PLACES, and no place with the same position twice. */
+export const MAX_PLACES = 5
+
+export function addPlace(places, place) {
+  const list = Array.isArray(places) ? places.slice(0, MAX_PLACES) : []
+  const lat = Number(place && place.lat)
+  const lon = Number(place && place.lon)
+  if (!isFinite(lat) || !isFinite(lon)) return list
+  const exists = list.some((item) => Math.abs(item.lat - lat) < 0.001 && Math.abs(item.lon - lon) < 0.001)
+  if (exists) return list
+  if (list.length >= MAX_PLACES) return list
+  list.push({ lat, lon, label: String((place && place.label) || '') })
+  return list
+}

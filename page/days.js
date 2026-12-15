@@ -4,10 +4,14 @@ import { getDeviceInfo } from '@zos/device'
 import { push } from '@zos/router'
 import { loadForecast } from '../utils/cache'
 import { shortForecast } from '../utils/text'
+import { t, weekdayName } from '../utils/i18n'
+import { displayUnits } from '../utils/units'
+import { loadSettings } from '../utils/settings'
 
-// A row has 202 px for the condition at 18 px. 19 characters keeps
-// "Snow Showers Likely" whole and fills 165 px of that box.
+// A row has 202 px for the condition. 19 characters at 18 px keeps
+// "Snow Showers Likely" whole. The large text rows use 20 px and 18 characters.
 const ROW_TEXT_MAX = 19
+const ROW_TEXT_MAX_BIG = 18
 
 const COLORS = {
   bg: 0x0b1020,
@@ -17,18 +21,44 @@ const COLORS = {
   row: 0x18213a,
 }
 
+// Row sizes in design units (480 wide), the same units as px().
+const ROW_NORMAL = {
+  height: 94,
+  day: { y: 6, h: 30, s: 25 },
+  highLow: { y: 8, h: 28, s: 23 },
+  rain: { y: 12, h: 22, s: 19 },
+  text: { y: 38, h: 22, s: 18 },
+  wind: { y: 38, h: 22, s: 18 },
+  sun: { y: 62, h: 26, s: 21 },
+}
+
+const ROW_BIG = {
+  height: 104,
+  day: { y: 6, h: 32, s: 28 },
+  highLow: { y: 10, h: 30, s: 26 },
+  rain: { y: 14, h: 24, s: 21 },
+  text: { y: 42, h: 24, s: 20 },
+  wind: { y: 42, h: 24, s: 20 },
+  sun: { y: 72, h: 28, s: 24 },
+}
+
 Page({
   onInit() {
     this.forecast = loadForecast()
+    this.settings = loadSettings()
   },
 
   build() {
     const screen = getDeviceInfo()
+    const lang = this.settings.lang
+    const say = (key, vars) => t(lang, key, vars)
+    const big = this.settings.big
+    const R = big ? ROW_BIG : ROW_NORMAL
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
 
     const forecast = this.forecast
     const days = forecast && Array.isArray(forecast.days) ? forecast.days.slice(0, 7) : []
-    const unit = (forecast && forecast.unit) || { temp: 'F', wind: 'mph' }
+    const u = displayUnits(forecast, this.settings.units)
 
     if (!days.length) {
       createWidget(widget.TEXT, {
@@ -41,18 +71,18 @@ Page({
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
         text_style: text_style.WRAP,
-        text: 'No forecast yet. Open the main page once.',
+        text: say('noForecast'),
       })
       return
     }
 
     const rows = days.map((day) => ({
-      day: day.label,
-      highLow: `${degree(day.hi)} / ${degree(day.lo)}`,
-      text: shortForecast(day.text, ROW_TEXT_MAX),
-      rain: day.pop === null || day.pop === undefined ? '' : `${day.pop}% rain`,
-      wind: day.windSpeed === null || day.windSpeed === undefined ? '' : `${day.windDir ? day.windDir + ' ' : ''}${day.windSpeed} ${unit.wind}`,
-      sun: sunOf(day),
+      day: weekdayName(day.date, lang) || day.label || '',
+      highLow: `${degreeOf(u.tempOf(day.hi))} / ${degreeOf(u.tempOf(day.lo))}`,
+      text: shortForecast(day.text, big ? ROW_TEXT_MAX_BIG : ROW_TEXT_MAX),
+      rain: day.pop === null || day.pop === undefined ? '' : say('rainPct', { v: day.pop }),
+      wind: u.speedOf(day.windSpeed) === null ? '' : `${day.windDir ? day.windDir + ' ' : ''}${u.speedOf(day.windSpeed)} ${u.wind}`,
+      sun: sunOf(day, say),
     }))
 
     createWidget(widget.SCROLL_LIST, {
@@ -64,16 +94,16 @@ Page({
       snap_to_center: true,
       item_config: [
         {
-          item_height: px(94),
+          item_height: px(R.height),
           item_bg_color: COLORS.row,
           item_bg_radius: px(24),
           text_view: [
-            { x: px(20), y: px(6), w: px(88), h: px(30), color: COLORS.white, text_size: px(25), key: 'day' },
-            { x: px(112), y: px(8), w: px(126), h: px(28), color: COLORS.accent, text_size: px(23), key: 'highLow' },
-            { x: px(240), y: px(12), w: px(120), h: px(22), color: COLORS.grey, text_size: px(19), key: 'rain' },
-            { x: px(20), y: px(38), w: px(202), h: px(22), color: COLORS.grey, text_size: px(18), key: 'text' },
-            { x: px(226), y: px(38), w: px(136), h: px(22), color: COLORS.grey, text_size: px(18), key: 'wind' },
-            { x: px(20), y: px(62), w: px(342), h: px(26), color: COLORS.accent, text_size: px(21), key: 'sun' },
+            { x: px(20), y: px(R.day.y), w: px(88), h: px(R.day.h), color: COLORS.white, text_size: px(R.day.s), key: 'day' },
+            { x: px(112), y: px(R.highLow.y), w: px(126), h: px(R.highLow.h), color: COLORS.accent, text_size: px(R.highLow.s), key: 'highLow' },
+            { x: px(240), y: px(R.rain.y), w: px(120), h: px(R.rain.h), color: COLORS.grey, text_size: px(R.rain.s), key: 'rain' },
+            { x: px(20), y: px(R.text.y), w: px(202), h: px(R.text.h), color: COLORS.grey, text_size: px(R.text.s), key: 'text' },
+            { x: px(226), y: px(R.wind.y), w: px(136), h: px(R.wind.h), color: COLORS.grey, text_size: px(R.wind.s), key: 'wind' },
+            { x: px(20), y: px(R.sun.y), w: px(342), h: px(R.sun.h), color: COLORS.accent, text_size: px(R.sun.s), key: 'sun' },
           ],
           text_view_count: 6,
         },
@@ -88,14 +118,14 @@ Page({
   },
 })
 
-function degree(value) {
+function degreeOf(value) {
   return value === null || value === undefined ? '--' : `${value}°`
 }
 
-function sunOf(day) {
+function sunOf(day, say) {
   const parts = []
-  if (day.sunrise) parts.push(`Rise ${day.sunrise}`)
-  if (day.sunset) parts.push(`Set ${day.sunset}`)
-  if (day.uv !== null && day.uv !== undefined) parts.push(`UV ${day.uv}`)
+  if (day.sunrise) parts.push(say('rise', { v: day.sunrise }))
+  if (day.sunset) parts.push(say('set', { v: day.sunset }))
+  if (day.uv !== null && day.uv !== undefined) parts.push(say('uv', { v: day.uv }))
   return parts.join('  ')
 }

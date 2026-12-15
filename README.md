@@ -18,8 +18,31 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   before you tap. The same text opens from a tap on a week row.
 * This text comes from NWS only. A day without text opens a page that says
   "NWS text not available", so the tap is never ignored.
-* A saved forecast that is under 30 minutes old is used again. Long press the
-  **7 days** button to get a new forecast at any time.
+* The main page also shows the dew point and the air quality (US AQI), and a
+  rain line for the next hour, for example "Rain in about 30 min" or "No rain
+  in the next hour". The rain line gives its place to a weather warning.
+* Tap the temperature on the main page to open the next 12 hours: time,
+  temperature and rain chance for each hour.
+* Tap the place name on the main page to open **Places and settings**:
+  - **Use my GPS** follows the watch position again.
+  - **Save this place** stores the current place. You can save up to 5 places.
+    Tap a saved place to use it instead of the GPS. **Clear saved places**
+    removes them all.
+  - **Language**: English, German, Spanish or French. Day names and month names
+    follow the language. Condition names from the weather provider stay in
+    English.
+  - **Units**: Auto keeps the units of the provider (°F and mph from NWS, °C and
+    km/h from Open-Meteo). The other choices are °F with mph, or °C with km/h.
+  - **Text size**: Normal or Large. Large text gives bigger letters on the main
+    page, the week list and the text page, with fewer lines on the main page.
+* The text page puts a long text on more than one page with a **Next** button,
+  so no word is cut.
+* When a new NWS warning appears that the last forecast did not have, the watch
+  vibrates. The app must be open for this.
+* A saved forecast that is under 30 minutes old is used again. An older
+  forecast shows its age next to the source, for example
+  `NWS · 2 h old (text)`. Long press the **7 days** button, or tap the
+  source line, to get a new forecast at any time.
 
 ## How the data moves
 
@@ -43,10 +66,16 @@ watch page  <--(Bluetooth, ZML)--  app-side
 | --- | --- | --- | --- |
 | NWS `api.weather.gov` | First choice, US only | No key, but a `User-Agent` header is required | Fair use. Use the cache and do not poll quickly. |
 | Open-Meteo | Fallback, world wide | No key | 10,000 calls per day for non-commercial use. Data is CC BY 4.0: keep the "Open-Meteo" label on the screen. |
+| Open-Meteo air quality `air-quality-api.open-meteo.com` | Air quality (US AQI), both paths | No key | Same Open-Meteo limits. |
 
-NWS sends no sunrise, sunset or UV values. When NWS answers, the phone side
-makes one more small Open-Meteo request for those three values, so the sun line
-is never empty. The source label then shows `NWS + Open-Meteo`.
+NWS sends no sunrise, sunset, UV or rain nowcast values. When NWS answers, the
+phone side makes one more small Open-Meteo request for those values, so the sun
+line and the rain line are never empty. The source label then shows
+`NWS+Open-Meteo`.
+
+One more small request to the Open-Meteo air quality API gives the US air
+quality index. If that request fails, the main page shows no AQI value and the
+forecast is still shown.
 
 The request count is low:
 
@@ -61,7 +90,7 @@ The request count is low:
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.2.2 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.3.0 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -110,13 +139,25 @@ npm run check:forecast
 ```
 
 This runs `app-side/forecast.js` in Node against the live APIs for one point in
-the US (NWS) and one point outside it (Open-Meteo), and prints the seven days.
+the US (NWS) and one point outside it (Open-Meteo), and prints the seven days,
+the hours, the rain nowcast and the air quality. It needs the network.
+
+```bash
+npm test
+```
+
+This runs `tools/test.mjs` in Node. It needs no network and no watch. It covers
+the forecast parsing (both providers and the request order), the unit change,
+the four languages, the rain line text, the age line, the new-alert check,
+the saved places, the text cut for one line and the text page split.
 
 ## Units
 
-The screen shows the units of the provider that answered: °F and mph from NWS,
-°C and km/h from Open-Meteo. There is no unit switch, because the provider
-follows the country.
+The **Units** setting in **Places and settings** chooses the units. Auto keeps
+the units of the provider that answered: °F and mph from NWS, °C and km/h from
+Open-Meteo. The other choices fix °F with mph, or °C with km/h. The watch
+converts the numbers when it shows them, so the saved forecast stays in the
+provider units.
 
 ## Files
 
@@ -125,11 +166,20 @@ app.js                 mini program entry
 app.json               manifest: pages, app-side, permissions, screen targets
 app-side/index.js      phone side: HTTP requests, answers the watch
 app-side/forecast.js   URLs, normalisers, WMO text table (no imports)
-page/index.js          current conditions page
+page/index.js          current conditions page, tap targets, new-alert vibration
 page/days.js           seven day list page
-page/text.js           detailed NWS text forecast of one day
-utils/cache.js         storage of the forecast, its time stamp and the GPS fix
+page/text.js           detailed NWS text forecast of one day, with pages
+page/hours.js          next 12 hours page
+page/menu.js           places and settings page
+utils/cache.js         storage of the forecast, time stamp, GPS fix and places
+utils/settings.js      language, units, text size and place mode settings
+utils/i18n.js          screen text in English, German, Spanish and French
+utils/units.js         unit change (°F/°C, mph/km/h)
+utils/format.js        rain line, age line, new-alert check, saved place rule
+utils/layout.js        text split into pages (no imports, used by the test)
+utils/text.js          one-line text cut
 tools/check-forecast.mjs  live API check
+tools/test.mjs         offline tests (npm test)
 store/icon-240.png     240x240 icon for the app store
 tools/make-icon.mjs    draws the icons
 ```

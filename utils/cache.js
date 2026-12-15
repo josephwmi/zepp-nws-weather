@@ -1,10 +1,13 @@
 import { localStorage } from '@zos/storage'
+import { addPlace } from './format'
 
 const FORECAST_KEY = 'weather.forecast.v1'
 const COORDS_KEY = 'weather.coords.v1'
+const PLACES_KEY = 'weather.places.v1'
 
 // A saved forecast is used again while it is this young. Long press refetches.
-const FRESH_MS = 30 * 60 * 1000
+// Older data stays on the screen with an age line next to the source name.
+export const FRESH_MS = 30 * 60 * 1000
 
 export function loadForecast() {
   return read(FORECAST_KEY)
@@ -31,6 +34,32 @@ export function loadCoords() {
 
 export function saveCoords(lat, lon) {
   write(COORDS_KEY, { lat, lon, at: Date.now() })
+}
+
+/** The "Use my GPS" action forgets the saved position, so the GPS fix is used. */
+export function clearCoords() {
+  try {
+    localStorage.removeItem(COORDS_KEY)
+  } catch (error) {
+    // Nothing to clear.
+  }
+}
+
+export function loadPlaces() {
+  const places = read(PLACES_KEY)
+  if (!Array.isArray(places)) return []
+  return places.filter((item) => item && typeof item.lat === 'number' && typeof item.lon === 'number')
+}
+
+/** Add a place and return the new list. A full list or a duplicate is not changed. */
+export function savePlace(place) {
+  const next = addPlace(loadPlaces(), place)
+  write(PLACES_KEY, next)
+  return next
+}
+
+export function clearPlaces() {
+  write(PLACES_KEY, [])
 }
 
 function read(key) {

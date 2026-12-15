@@ -7,9 +7,15 @@
  * Two providers, one output shape:
  *   { source, sourceLabel, locationLabel,
  *     unit: { temp, wind },
- *     now:  { temp, feels, humidity, windSpeed, windDir, text, isDay, precip },
+ *     now:  { temp, feels, humidity, dewPoint, windSpeed, windDir, text, isDay, precip },
+ *     hours: [ { time, temp, pop } ],       // up to 12 hours, from now on
+ *     nowcast: [ mm, mm, mm, mm ] | null,   // rain per 15 min for the next 60 min
+ *     aqi: number | null,                    // US air quality index, Open-Meteo
  *     days: [ { date, label, hi, lo, pop, windSpeed, windDir, text, detail, sunrise, sunset, uv } ],
  *     alerts: [ { event, severity } ] }
+ *
+ * `hours` keeps the units of the provider, like `now` and `days`. The watch
+ * converts them for the unit setting.
  *
  * `detail` is the long NWS text forecast of the day, for example "Mostly cloudy,
  * with a high near 52. Southwest wind around 12 mph." Only NWS gives it.
@@ -18,9 +24,10 @@
 
 const NWS_BASE = 'https://api.weather.gov'
 const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
+const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.2.2 (joewisdom@cherryhealth.com)'
+const USER_AGENT = 'ZeppWeather7d/1.3.0 (joewisdom@cherryhealth.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -36,10 +43,12 @@ export function nwsAlertsUrl(lat, lon) {
   return `${NWS_BASE}/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`
 }
 
-/** Open-Meteo gives sunrise, sunset and UV. NWS does not. */
+/** Open-Meteo gives sunrise, sunset, UV and the rain nowcast. NWS does not. */
 export function openMeteoSunUrl(lat, lon) {
   const query = [
     'daily=sunrise,sunset,uv_index_max',
+    'minutely_15=precipitation',
+    'forecast_minutely_15=4',
     'timezone=auto',
     'forecast_days=7',
     `latitude=${lat.toFixed(4)}`,
@@ -50,7 +59,10 @@ export function openMeteoSunUrl(lat, lon) {
 
 export function openMeteoUrl(lat, lon) {
   const query = [
-    'current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
+    'current=temperature_2m,relative_humidity_2m,apparent_temperature,dew_point_2m,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
+    'hourly=temperature_2m,precipitation_probability',
+    'minutely_15=precipitation',
+    'forecast_minutely_15=4',
     'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max',
     'timezone=auto',
     'forecast_days=7',
@@ -58,6 +70,12 @@ export function openMeteoUrl(lat, lon) {
     `longitude=${lon.toFixed(4)}`,
   ].join('&')
   return `${OPEN_METEO_BASE}?${query}`
+}
+
+/** Open-Meteo air quality gives the US air quality index (EPA scale). */
+export function airQualityUrl(lat, lon) {
+  const query = ['current=us_aqi', 'timezone=auto', `latitude=${lat.toFixed(4)}`, `longitude=${lon.toFixed(4)}`].join('&')
+  return `${AIR_QUALITY_BASE}?${query}`
 }
 
 /** Ask NWS first. Use Open-Meteo when the point is outside the US or NWS fails. */
@@ -82,14 +100,16 @@ export async function fetchForecast(getJson, lat, lon) {
       alerts = null
     }
     const data = normalizeNws({ point, forecast, hourly, alerts, lat, lon })
-    // NWS has no sunrise, sunset or UV value. Fill those from Open-Meteo.
+    // NWS has no sunrise, sunset, UV or rain nowcast. Fill those from Open-Meteo.
     // If that call fails, the NWS forecast is still good.
     try {
-      const sun = await getJson(openMeteoSunUrl(lat, lon), {})
-      if (mergeSunAndUv(data.days, sun) > 0) data.sourceLabel = 'NWS + Open-Meteo'
+      const extra = await getJson(openMeteoSunUrl(lat, lon), {})
+      if (mergeSunAndUv(data.days, extra) > 0) data.sourceLabel = 'NWS+Open-Meteo'
+      data.nowcast = nowcastFrom(extra)
     } catch (error) {
       // Keep the NWS data as it is.
     }
+    data.aqi = await airQualityOf(getJson, lat, lon)
     return data
   } catch (error) {
     notes.push(`NWS: ${error && error.message ? error.message : error}`)
@@ -98,6 +118,7 @@ export async function fetchForecast(getJson, lat, lon) {
   const json = await getJson(openMeteoUrl(lat, lon), {})
   const data = normalizeOpenMeteo(json, lat, lon)
   data.note = notes.join('; ')
+  data.aqi = await airQualityOf(getJson, lat, lon)
   return data
 }
 
@@ -143,6 +164,9 @@ export function normalizeNws(input) {
       : `${input.lat.toFixed(2)}, ${input.lon.toFixed(2)}`,
     unit: { temp: 'F', wind: 'mph' },
     now,
+    hours: hoursFromNws(input.hourly),
+    nowcast: null,
+    aqi: null,
     days: tomorrow,
     alerts: nwsAlerts(input.alerts),
   }
@@ -175,6 +199,7 @@ export function normalizeOpenMeteo(json, lat, lon) {
     temp: numberOf(current.temperature_2m),
     feels: numberOf(current.apparent_temperature),
     humidity: numberOf(current.relative_humidity_2m),
+    dewPoint: numberOf(current.dew_point_2m),
     windSpeed: numberOf(current.wind_speed_10m),
     windDir: compassOf(current.wind_direction_10m),
     text: wmoText(current.weather_code),
@@ -188,9 +213,74 @@ export function normalizeOpenMeteo(json, lat, lon) {
     locationLabel: `${Number(json.latitude || lat).toFixed(2)}, ${Number(json.longitude || lon).toFixed(2)}`,
     unit: { temp: 'C', wind: 'km/h' },
     now,
+    hours: hoursFromOpenMeteo(json),
+    nowcast: nowcastFrom(json),
+    aqi: null,
     days,
     alerts: [],
   }
+}
+
+/** Rain for the next four 15-minute slots from an Open-Meteo answer, or null. */
+export function nowcastFrom(json) {
+  const minutely = json && json.minutely_15
+  const list = minutely && Array.isArray(minutely.precipitation) ? minutely.precipitation : null
+  if (!list || !list.length) return null
+  return list.slice(0, 4).map((value) => {
+    const number = Number(value)
+    return isFinite(number) && number > 0 ? Math.round(number * 10) / 10 : 0
+  })
+}
+
+/** US air quality index from an Open-Meteo air quality answer, or null. */
+export function normalizeAqi(json) {
+  const current = (json && json.current) || {}
+  const value = Number(current.us_aqi)
+  if (current.us_aqi === null || current.us_aqi === undefined || !isFinite(value)) return null
+  return Math.round(value)
+}
+
+/** The air quality request is best effort: a failure gives null, not an error. */
+async function airQualityOf(getJson, lat, lon) {
+  try {
+    return normalizeAqi(await getJson(airQualityUrl(lat, lon), {}))
+  } catch (error) {
+    return null
+  }
+}
+
+/** Up to 12 hourly periods from the NWS hourly forecast. */
+export function hoursFromNws(hourly) {
+  const periods = hourly && hourly.properties && hourly.properties.periods
+  if (!Array.isArray(periods)) return []
+  return periods.slice(0, 12).map((period) => ({
+    time: clockOf(period.startTime),
+    temp: numberOf(period.temperature),
+    pop: probabilityOf(period),
+  }))
+}
+
+/** Up to 12 hours from now from an Open-Meteo answer. */
+export function hoursFromOpenMeteo(json) {
+  const hourly = (json && json.hourly) || {}
+  const times = Array.isArray(hourly.time) ? hourly.time : []
+  const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : []
+  const pops = Array.isArray(hourly.precipitation_probability) ? hourly.precipitation_probability : []
+  const nowHour = String(((json && json.current) || {}).time || '').slice(0, 13)
+  let start = 0
+  if (nowHour) {
+    for (let i = 0; i < times.length; i += 1) {
+      if (String(times[i]).slice(0, 13) >= nowHour) {
+        start = i
+        break
+      }
+    }
+  }
+  const hours = []
+  for (let i = start; i < times.length && hours.length < 12; i += 1) {
+    hours.push({ time: String(times[i]).slice(11, 16), temp: numberOf(temps[i]), pop: numberOf(pops[i]) })
+  }
+  return hours
 }
 
 /** Copy sunrise, sunset and UV of each date into the day list. */
@@ -292,6 +382,8 @@ function nwsNow(hourly) {
     temp: numberOf(period.temperature),
     feels: numberOf(period.apparentTemperature),
     humidity: period.relativeHumidity ? numberOf(period.relativeHumidity.value) : null,
+    // The NWS hourly dew point is always in degrees Celsius.
+    dewPoint: fahrenheitOf(period.dewpoint ? period.dewpoint.value : null),
     windSpeed: windOf(period.windSpeed),
     windDir: period.windDirection || '',
     text: period.shortForecast || '',
@@ -300,12 +392,20 @@ function nwsNow(hourly) {
   }
 }
 
+function fahrenheitOf(celsius) {
+  if (celsius === null || celsius === undefined || celsius === '') return null
+  const value = Number(celsius)
+  if (!isFinite(value)) return null
+  return Math.round((value * 9) / 5 + 32)
+}
+
 function nwsNowFromDay(day) {
   if (!day) return null
   return {
     temp: day.hi,
     feels: null,
     humidity: null,
+    dewPoint: null,
     windSpeed: day.windSpeed,
     windDir: day.windDir || '',
     text: day.text || '',

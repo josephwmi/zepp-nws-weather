@@ -1,5 +1,41 @@
 # Change log
 
+## 1.3.0
+
+**Added**
+
+- Rain line for the next hour on the main page, for example "Rain in about
+  30 min" or "No rain in the next hour". The data comes from Open-Meteo.
+- Next 12 hours page (time, temperature, rain chance). Tap the temperature on
+  the main page to open it.
+- Units setting: Auto (provider units), °F with mph, or °C with km/h. It covers
+  the main page, the week list, the hours page and the history of saved data.
+- Languages: English, German, Spanish and French. Day names and month names
+  are in the same language. Condition names stay in English.
+- Dew point and air quality (US AQI) on the main page. The air quality comes
+  from the Open-Meteo air quality API.
+- Saved places: save up to 5 places and switch between them and the GPS
+  position. Tap the place name on the main page to open places and settings.
+- Vibration when a new NWS warning appears that the last forecast did not
+  have. The app must be open.
+- The text page puts a long text on more than one page with a **Next** button,
+  so no word is cut.
+- Text size setting: Normal or Large. Large text gives bigger letters on the
+  main page, the week list and the text page, with fewer lines on the main page.
+- A forecast older than 30 minutes shows its age next to the source, for
+  example `NWS+Open-Meteo · 2 h (text)`. Tap the source line for a new forecast.
+  The source label of the combined NWS and Open-Meteo data is now
+  `NWS+Open-Meteo` without spaces, so the line has room for the age.
+- Offline tests for the forecast parsing, units, languages, text helpers and
+  the text page split: `npm test`.
+
+**Changed**
+
+- The main page sunrise line joins the values with one space and ends with
+  `AQI 42` when the air quality is known.
+- The main page feel line ends with the dew point, for example `Dew 41°`.
+- The version number is 1.3.0, code 9.
+
 ## 1.2.2
 
 **Changed**
