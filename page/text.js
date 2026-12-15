@@ -1,5 +1,4 @@
 import { createWidget, widget, align, text_style, getTextLayout } from '@zos/ui'
-import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
 import { back } from '@zos/router'
 import { loadForecast } from '../utils/cache'
@@ -33,29 +32,38 @@ Page({
 
   build() {
     const screen = getDeviceInfo()
-    createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
+    const width = screen.width
+    const height = screen.height
+    createWidget(widget.FILL_RECT, { x: 0, y: 0, w: width, h: height, color: COLORS.bg })
+
+    // Every size below comes from the real screen, in device pixels. The same page
+    // fits a 480 px round watch and a 390 px square watch.
+    const margin = Math.round(width * 0.117)
+    const contentW = width - margin * 2
+    const buttonW = Math.round(width * 0.292)
+    const buttonH = Math.round(height * 0.096)
 
     const day = this.state.day
     const detail = day && day.detail ? day.detail : ''
 
     createWidget(widget.TEXT, {
-      x: px(60),
-      y: px(26),
-      w: px(360),
-      h: px(34),
+      x: margin,
+      y: Math.round(height * 0.054),
+      w: contentW,
+      h: Math.round(height * 0.07),
       color: COLORS.white,
-      text_size: px(26),
+      text_size: Math.round(width * 0.054),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
       text: day ? titleOf(day) : 'NWS text',
     })
     createWidget(widget.TEXT, {
-      x: px(60),
-      y: px(60),
-      w: px(360),
-      h: px(22),
+      x: margin,
+      y: Math.round(height * 0.125),
+      w: contentW,
+      h: Math.round(height * 0.046),
       color: COLORS.grey,
-      text_size: px(18),
+      text_size: Math.round(width * 0.0375),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
       text: detail ? 'NWS text forecast' : 'NWS text not available',
@@ -63,8 +71,8 @@ Page({
 
     // The watch wraps the text itself. Use the largest size that shows it all.
     const body = detail || fallbackOf(day)
-    const box = { x: px(56), y: px(100), w: px(368), h: px(290) }
-    const sizes = [px(20), px(18), px(16)]
+    const box = { x: margin, y: Math.round(height * 0.208), w: contentW, h: Math.round(height * 0.6) }
+    const sizes = [0.042, 0.0375, 0.033].map((share) => Math.round(width * share))
     const fits = (size) => {
       const layout = getTextLayout(body, { text_size: size, text_width: box.w, wrapped: 1 })
       return !layout || !layout.height || layout.height <= box.h
@@ -75,7 +83,7 @@ Page({
       text_size: size,
       text_width: box.w,
       wrapped: 1,
-      rows_max: Math.floor(box.h / (size + px(6))),
+      rows_max: Math.floor(box.h / (size * 1.25)),
     })
 
     createWidget(widget.TEXT, {
@@ -89,15 +97,15 @@ Page({
     })
 
     createWidget(widget.BUTTON, {
-      x: px(170),
-      y: px(414),
-      w: px(140),
-      h: px(46),
-      radius: px(23),
+      x: Math.round((width - buttonW) / 2),
+      y: Math.round(height * 0.8625),
+      w: buttonW,
+      h: buttonH,
+      radius: Math.round(buttonH / 2),
       normal_color: COLORS.button,
       press_color: COLORS.buttonPress,
       color: COLORS.white,
-      text_size: px(22),
+      text_size: Math.round(width * 0.0458),
       text: 'Back',
       click_func: () => back(),
     })

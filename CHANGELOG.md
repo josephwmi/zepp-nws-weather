@@ -1,5 +1,13 @@
 # Change log
 
+## 1.2.1
+
+**Fixed**
+
+- The text page takes its width, height and text sizes from the screen, so it
+  fits a 390 px square watch as well as a 480 px round one. Before, its left
+  edge and width were made for 480 px.
+
 ## 1.2.0
 
 **Added**
