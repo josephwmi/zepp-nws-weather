@@ -20,6 +20,7 @@ const units = await load('utils/units.js')
 const format = await load('utils/format.js')
 const layout = await load('utils/layout.js')
 const textUtil = await load('utils/text.js')
+const fixture = await load('utils/fixture.js')
 
 const say = (key, vars) => i18n.t('en', key, vars)
 
@@ -380,6 +381,16 @@ test('paginate: short text is one page, empty text is one empty page', () => {
   assert.deepEqual(layout.paginate(null, measure, 100), [''])
 })
 
+test('fixture: the long text needs more than one page', () => {
+  const day = fixture.fixtureDay('long')
+  assert.ok(day && day.detail.length > 1000)
+  assert.equal(fixture.fixtureDay('unknown'), null)
+  const measure = (text) => Math.ceil(text.length / 40) * 20
+  const pages = layout.paginate(day.detail, measure, 288)
+  assert.ok(pages.length > 1, `pages: ${pages.length}`)
+  assert.equal(pages.join(' '), day.detail)
+})
+
 test('paginate: a word taller than the box still goes on its own page', () => {
   const measure = (text) => (text.length > 5 ? 100 : 10)
   const pages = layout.paginate('tiny enormouslylongword', measure, 50)
@@ -395,4 +406,15 @@ test('shortForecast: cuts on a word and marks the cut', () => {
   assert.ok(cut.endsWith('…'))
   assert.equal(cut, 'Chance Rain Showers…')
   assert.equal(textUtil.shortForecast('  Sunny   skies ', 22), 'Sunny skies')
+})
+
+test('splitDayText: each day label starts a new section', () => {
+  const sections = textUtil.splitDayText('Rain before noon. Tonight: Snow. Wednesday: Sun.')
+  assert.deepEqual(sections, [
+    { label: '', text: 'Rain before noon.' },
+    { label: 'Tonight:', text: 'Snow.' },
+    { label: 'Wednesday:', text: 'Sun.' },
+  ])
+  assert.deepEqual(textUtil.splitDayText('Sunny all day.'), [])
+  assert.deepEqual(textUtil.splitDayText(''), [])
 })

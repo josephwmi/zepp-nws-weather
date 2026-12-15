@@ -5,8 +5,8 @@
     "appName": "Weather 7d",
     "appType": "app",
     "version": {
-      "code": 9,
-      "name": "1.3.0"
+      "code": 10,
+      "name": "1.4.0"
     },
     "icon": "icon.png",
     "vender": "developer",
@@ -24,7 +24,7 @@
     "common": {
       "module": {
         "page": {
-          "pages": ["page/index", "page/days", "page/text", "page/hours", "page/menu"]
+          "pages": ["page/index", "page/days", "page/text", "page/hours", "page/menu", "page/help"]
         },
         "app-side": {
           "path": "app-side/index"
@@ -37,7 +37,7 @@
         },
         {
           "st": "s",
-          "dw": 390
+          "dw": 480
         }
       ]
     }

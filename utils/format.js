@@ -54,14 +54,21 @@ export function newAlertEvents(previous, next) {
 /** Saved places: no more than MAX_PLACES, and no place with the same position twice. */
 export const MAX_PLACES = 5
 
-export function addPlace(places, place) {
+/** Why a place cannot be added: 'invalid', 'duplicate', 'full', or '' when it can. */
+export function placeAddStatus(places, place) {
   const list = Array.isArray(places) ? places.slice(0, MAX_PLACES) : []
   const lat = Number(place && place.lat)
   const lon = Number(place && place.lon)
-  if (!isFinite(lat) || !isFinite(lon)) return list
+  if (!isFinite(lat) || !isFinite(lon)) return 'invalid'
   const exists = list.some((item) => Math.abs(item.lat - lat) < 0.001 && Math.abs(item.lon - lon) < 0.001)
-  if (exists) return list
-  if (list.length >= MAX_PLACES) return list
-  list.push({ lat, lon, label: String((place && place.label) || '') })
+  if (exists) return 'duplicate'
+  if (list.length >= MAX_PLACES) return 'full'
+  return ''
+}
+
+export function addPlace(places, place) {
+  const list = Array.isArray(places) ? places.slice(0, MAX_PLACES) : []
+  if (placeAddStatus(places, place)) return list
+  list.push({ lat: Number(place.lat), lon: Number(place.lon), label: String((place && place.label) || '') })
   return list
 }

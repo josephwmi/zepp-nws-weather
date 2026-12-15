@@ -82,53 +82,55 @@ Page(
     build() {
       const screen = getDeviceInfo()
       const L = this.settings.big ? BIG : NORMAL
+      // Center the 480 x 480 design area on taller square screens.
+      const top = Math.max(0, Math.round((screen.height - 480 * (screen.width / 480)) / 2))
       createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
 
       // A tap on the place name opens the places and settings page.
-      ui.loc = createWidget(widget.TEXT, { ...BOX, ...rect(L.loc), text_size: px(L.loc.s), color: COLORS.grey, text: '', click_func: () => push({ url: 'page/menu' }) })
+      ui.loc = createWidget(widget.TEXT, { ...BOX, ...rect(L.loc, top), text_size: px(L.loc.s), color: COLORS.grey, text: '', click_up: () => push({ url: 'page/menu' }) })
       // A tap on the temperature opens the next 12 hours.
-      ui.temp = createWidget(widget.TEXT, { ...BOX, ...rect(L.temp), text_size: px(L.temp.s), color: COLORS.white, text: '--', click_func: () => this.openHours() })
+      ui.temp = createWidget(widget.TEXT, { ...BOX, ...rect(L.temp, top), text_size: px(L.temp.s), color: COLORS.white, text: '--', click_up: () => this.openHours() })
       // A tap on the condition name opens today's NWS text forecast.
       ui.cond = createWidget(widget.TEXT, {
         ...BOX,
-        ...rect(L.cond),
+        ...rect(L.cond, top),
         text_size: px(L.cond.s),
         color: COLORS.white,
         text: '',
-        click_func: () => this.openText(),
+        click_up: () => this.openText(),
       })
-      ui.hilo = createWidget(widget.TEXT, { ...BOX, ...rect(L.hilo), text_size: px(L.hilo.s), color: COLORS.accent, text: '' })
-      ui.wind = createWidget(widget.TEXT, { ...BOX, ...rect(L.wind), text_size: px(L.wind.s), color: COLORS.grey, text: '' })
+      ui.hilo = createWidget(widget.TEXT, { ...BOX, ...rect(L.hilo, top), text_size: px(L.hilo.s), color: COLORS.accent, text: '' })
+      ui.wind = createWidget(widget.TEXT, { ...BOX, ...rect(L.wind, top), text_size: px(L.wind.s), color: COLORS.grey, text: '' })
       ui.extra = L.extra
-        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.extra), text_size: px(L.extra.s), color: COLORS.grey, text: '' })
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.extra, top), text_size: px(L.extra.s), color: COLORS.grey, text: '' })
         : null
       ui.sun = L.sun
-        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.sun), text_size: px(L.sun.s), color: COLORS.accent, text: '' })
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.sun, top), text_size: px(L.sun.s), color: COLORS.accent, text: '' })
         : null
       ui.alert = createWidget(widget.TEXT, {
         ...BOX,
-        ...rect(L.alert),
+        ...rect(L.alert, top),
         text_size: px(L.alert.s),
         color: COLORS.warn,
         text_style: text_style.WRAP,
         text: '',
       })
       ui.rain = L.rain
-        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain, top), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
         : null
       // A tap on the source line gets a new forecast.
       ui.source = createWidget(widget.TEXT, {
         ...BOX,
-        ...rect(L.source),
+        ...rect(L.source, top),
         text_size: px(L.source.s),
         color: COLORS.grey,
         text: '',
-        click_func: () => this.loadWeather(true),
+        click_up: () => this.loadWeather(true),
       })
 
       createWidget(widget.BUTTON, {
         x: px(120),
-        y: px(L.button.y),
+        y: px(L.button.y) + top,
         w: px(240),
         h: px(L.button.h),
         radius: px(L.button.h / 2),
@@ -285,8 +287,8 @@ Page(
   })
 )
 
-function rect(box) {
-  return { y: px(box.y), h: px(box.h) }
+function rect(box, top) {
+  return { y: px(box.y) + top, h: px(box.h) }
 }
 
 function setText(w, value) {

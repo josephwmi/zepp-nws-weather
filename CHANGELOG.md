@@ -1,5 +1,28 @@
 # Change log
 
+## 1.4.0
+
+**Added**
+
+- Help page in **Places and settings**. It explains the source line and the
+  short status messages.
+- Short messages after **Save this place**: `Place saved`,
+  `Place already saved`, and `Limit of 5 places reached`.
+- The NWS text page puts each day on a new line and shows the day name in bold.
+  Long text still uses pages with **Next**.
+
+**Fixed**
+
+- The main page, week list, hours page and settings page fit 390 px square
+  watches. The square target is 480 design units, and the square status bar is
+  hidden.
+
+**Changed**
+
+- The README and the in-app Help page document the source labels and the short
+  status messages.
+- The version number is 1.4.0, code 10.
+
 ## 1.3.0
 
 **Added**

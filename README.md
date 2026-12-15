@@ -26,8 +26,9 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
 * Tap the place name on the main page to open **Places and settings**:
   - **Use my GPS** follows the watch position again.
   - **Save this place** stores the current place. You can save up to 5 places.
-    Tap a saved place to use it instead of the GPS. **Clear saved places**
-    removes them all.
+    The page shows `Place saved`, `Place already saved` for the same position,
+    or `Limit of 5 places reached` when five places exist. Tap a saved place
+    to use it instead of the GPS. **Clear saved places** removes them all.
   - **Language**: English, German, Spanish or French. Day names and month names
     follow the language. Condition names from the weather provider stay in
     English.
@@ -35,14 +36,31 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
     km/h from Open-Meteo). The other choices are °F with mph, or °C with km/h.
   - **Text size**: Normal or Large. Large text gives bigger letters on the main
     page, the week list and the text page, with fewer lines on the main page.
-* The text page puts a long text on more than one page with a **Next** button,
-  so no word is cut.
+  - **Help**: opens a short guide to the source line and the status messages.
+* The text page puts each day on a new line and shows the day name in bold. A
+  long text goes on more than one page with a **Next** button, so no word is
+  cut.
 * When a new NWS warning appears that the last forecast did not have, the watch
   vibrates. The app must be open for this.
+* The source line shows which provider gave the forecast: `NWS`,
+  `NWS+Open-Meteo`, or `Open-Meteo`. It also shows the local time the forecast
+  was saved, the age of an older forecast, or a short status message.
 * A saved forecast that is under 30 minutes old is used again. An older
   forecast shows its age next to the source, for example
-  `NWS · 2 h old (text)`. Long press the **7 days** button, or tap the
-  source line, to get a new forecast at any time.
+  `NWS · 2 h (text)` or `NWS+Open-Meteo · 2 h (text)`. Long press the
+  **7 days** button, or tap the source line, to get a new forecast at any time.
+* The main page uses these short status messages:
+  - `Locating`: the watch is looking for GPS.
+  - `Waiting for GPS`: allow location access for the app.
+  - `No data`: no forecast yet. Open the main page once.
+  - `Offline`: no connection to the phone. Check Bluetooth and the Zepp app.
+  - `Error`: the weather service did not answer. Tap the source line to try
+    again.
+  - `NWS down`: NWS failed (not an outside-US point), so Open-Meteo data
+    is shown.
+  - `updating`: a new forecast is loading.
+  The messages use the **Language** setting. For example, `NWS down` is
+  `NWS aus` in German, `Sin NWS` in Spanish, and `NWS absent` in French.
 
 ## How the data moves
 
@@ -71,7 +89,9 @@ watch page  <--(Bluetooth, ZML)--  app-side
 NWS sends no sunrise, sunset, UV or rain nowcast values. When NWS answers, the
 phone side makes one more small Open-Meteo request for those values, so the sun
 line and the rain line are never empty. The source label then shows
-`NWS+Open-Meteo`.
+`NWS+Open-Meteo`, without spaces. Outside the US, or when NWS fails, the
+source line shows `Open-Meteo`. If NWS fails for another reason and Open-Meteo
+answers, the source line also shows ` - NWS down`.
 
 One more small request to the Open-Meteo air quality API gives the US air
 quality index. If that request fails, the main page shows no AQI value and the
@@ -90,7 +110,7 @@ The request count is low:
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.3.0 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.4.0 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -168,9 +188,10 @@ app-side/index.js      phone side: HTTP requests, answers the watch
 app-side/forecast.js   URLs, normalisers, WMO text table (no imports)
 page/index.js          current conditions page, tap targets, new-alert vibration
 page/days.js           seven day list page
-page/text.js           detailed NWS text forecast of one day, with pages
+page/text.js           detailed NWS text forecast, with day labels and pages
 page/hours.js          next 12 hours page
 page/menu.js           places and settings page
+page/help.js           source line and status message help page
 utils/cache.js         storage of the forecast, time stamp, GPS fix and places
 utils/settings.js      language, units, text size and place mode settings
 utils/i18n.js          screen text in English, German, Spanish and French

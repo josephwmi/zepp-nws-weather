@@ -26,11 +26,13 @@ Page({
     const screen = getDeviceInfo()
     const lang = this.settings.lang
     const say = (key, vars) => t(lang, key, vars)
+    // Center the 480 x 480 design area on taller square screens.
+    const top = Math.max(0, Math.round((screen.height - 480 * (screen.width / 480)) / 2))
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
 
     createWidget(widget.TEXT, {
       x: px(60),
-      y: px(26),
+      y: px(26) + top,
       w: px(360),
       h: px(38),
       color: COLORS.white,
@@ -47,7 +49,7 @@ Page({
     if (!hours.length) {
       createWidget(widget.TEXT, {
         x: px(60),
-        y: px(170),
+        y: px(170) + top,
         w: px(360),
         h: px(120),
         color: COLORS.grey,
@@ -62,7 +64,7 @@ Page({
 
     createWidget(widget.TEXT, {
       x: px(60),
-      y: px(64),
+      y: px(64) + top,
       w: px(360),
       h: px(26),
       color: COLORS.grey,
@@ -80,7 +82,7 @@ Page({
 
     createWidget(widget.SCROLL_LIST, {
       x: px(50),
-      y: px(100),
+      y: px(100) + top,
       w: px(380),
       h: px(340),
       item_space: px(8),

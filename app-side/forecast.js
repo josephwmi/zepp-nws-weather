@@ -27,7 +27,7 @@ const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
 const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.3.0 (joewisdom@cherryhealth.com)'
+const USER_AGENT = 'ZeppWeather7d/1.4.0 (joewisdom@cherryhealth.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 

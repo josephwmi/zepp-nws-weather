@@ -1,19 +1,23 @@
 import { createWidget, widget, align } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
-import { replace } from '@zos/router'
+import { push, replace } from '@zos/router'
 import { clearCoords, clearPlaces, loadCoords, loadForecast, loadPlaces, saveCoords, savePlace } from '../utils/cache'
 import { t, LANG_NAMES, LANGS } from '../utils/i18n'
 import { UNITS } from '../utils/units'
 import { loadSettings, saveSettings } from '../utils/settings'
+import { placeAddStatus } from '../utils/format'
 
 const COLORS = {
   bg: 0x0b1020,
   white: 0xffffff,
   grey: 0x9fb0c9,
   accent: 0x6fc4f2,
+  warn: 0xffb74d,
   row: 0x18213a,
 }
+
+const NOTICE_KEYS = ['placeSaved', 'placeExists', 'placesFull']
 
 // Places and settings. A tap on the place name on the main page opens this page.
 // Each setting is one row: a tap shows the next value.
@@ -23,25 +27,28 @@ Page({
     this.places = loadPlaces()
     this.forecast = loadForecast()
     this.coords = loadCoords()
-    let saved = false
+    let notice = ''
     try {
       const value = params ? JSON.parse(params) : null
-      saved = !!(value && value.saved)
+      if (value && typeof value.notice === 'string') notice = value.notice
+      else if (value && value.saved) notice = 'placeSaved'
     } catch (error) {
-      saved = false
+      notice = ''
     }
-    this.saved = saved
+    this.notice = NOTICE_KEYS.indexOf(notice) >= 0 ? notice : ''
   },
 
   build() {
     const screen = getDeviceInfo()
     const lang = this.settings.lang
     const say = (key, vars) => t(lang, key, vars)
+    // Center the 480 x 480 design area on taller square screens.
+    const top = Math.max(0, Math.round((screen.height - 480 * (screen.width / 480)) / 2))
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
 
     createWidget(widget.TEXT, {
       x: px(40),
-      y: px(22),
+      y: px(22) + top,
       w: px(400),
       h: px(38),
       color: COLORS.white,
@@ -52,14 +59,14 @@ Page({
     })
     createWidget(widget.TEXT, {
       x: px(40),
-      y: px(62),
+      y: px(62) + top,
       w: px(400),
       h: px(24),
-      color: COLORS.accent,
+      color: this.notice === 'placeSaved' ? COLORS.accent : COLORS.warn,
       text_size: px(19),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
-      text: this.saved ? say('placeSaved') : '',
+      text: this.notice ? say(this.notice) : '',
     })
 
     const settings = this.settings
@@ -77,10 +84,11 @@ Page({
     rows.push({ kind: 'lang', label: `${say('language')}: ${LANG_NAMES[lang] || lang}` })
     rows.push({ kind: 'units', label: `${say('unitsLabel')}: ${unitName(say, settings.units)}` })
     rows.push({ kind: 'size', label: `${say('textSize')}: ${settings.big ? say('sizeLarge') : say('sizeNormal')}` })
+    rows.push({ kind: 'help', label: say('help') })
 
     createWidget(widget.SCROLL_LIST, {
       x: px(44),
-      y: px(94),
+      y: px(94) + top,
       w: px(392),
       h: px(360),
       item_space: px(8),
@@ -122,8 +130,14 @@ Page({
       const coords = this.coords
       if (!coords) return
       const label = (this.forecast && this.forecast.locationLabel) || ''
-      savePlace({ lat: coords.lat, lon: coords.lon, label })
-      replace({ url: 'page/menu', params: JSON.stringify({ saved: true }) })
+      const place = { lat: coords.lat, lon: coords.lon, label }
+      const status = placeAddStatus(this.places, place)
+      if (status === 'duplicate' || status === 'full') {
+        replace({ url: 'page/menu', params: JSON.stringify({ notice: status === 'duplicate' ? 'placeExists' : 'placesFull' }) })
+        return
+      }
+      savePlace(place)
+      replace({ url: 'page/menu', params: JSON.stringify({ notice: 'placeSaved' }) })
       return
     }
     if (row.kind === 'clear') {
@@ -146,6 +160,10 @@ Page({
     if (row.kind === 'size') {
       saveSettings({ big: !settings.big })
       replace({ url: 'page/menu' })
+      return
+    }
+    if (row.kind === 'help') {
+      push({ url: 'page/help' })
     }
   },
 })
