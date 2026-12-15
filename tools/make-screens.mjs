@@ -117,7 +117,8 @@ var NOW = {
   extra: 'Feels 45\u00b0   82% hum',
   sun: 'Rise 07:42  Set 16:21  UV 1',
   alert: '',
-  source: 'NWS + Open-Meteo 14:25'
+  // The source line ends with the text mark that page/index.js adds.
+  source: 'NWS + Open-Meteo 14:25 (text)'
 };
 
 var ALERT = {
@@ -129,7 +130,8 @@ var ALERT = {
   extra: 'Feels 18\u00b0   71% hum',
   sun: 'Rise 07:11  Set 16:38  UV 2',
   alert: '! Winter Weather Advisory',
-  source: 'NWS 09:40 - NWS down'
+  // NWS is down here, so only Open-Meteo data exists and there is no text.
+  source: 'NWS 09:40 - NWS down (no text)'
 };
 
 // What render() shows before the first forecast: '--' and the message only.

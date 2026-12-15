@@ -1,5 +1,13 @@
 # Change log
 
+## 1.2.2
+
+**Changed**
+
+- The store screens show the `(text)` mark on the main screen and the
+  `(no text)` mark on the alert screen, as the watch shows them. The week and
+  empty screens did not change.
+
 ## 1.2.1
 
 **Fixed**
