@@ -5,8 +5,8 @@
     "appName": "Weather 7d",
     "appType": "app",
     "version": {
-      "code": 11,
-      "name": "1.4.1"
+      "code": 12,
+      "name": "1.4.2"
     },
     "icon": "icon.png",
     "vender": "developer",

@@ -110,7 +110,7 @@ The request count is low:
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.4.1 (joewisdom@cherryhealth.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.4.2 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.

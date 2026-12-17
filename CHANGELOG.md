@@ -1,5 +1,13 @@
 # Change log
 
+## 1.4.2
+
+**Changed**
+
+- The NWS User-Agent contact is now `kd8ybj@gmail.com`.
+- The store screens are redrawn with the current layout.
+- The version number is 1.4.2, code 12.
+
 ## 1.4.1
 
 **Fixed**
