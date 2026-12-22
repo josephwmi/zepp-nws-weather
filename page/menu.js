@@ -74,6 +74,7 @@ Page({
     const coords = this.coords
     const rows = []
     rows.push({ kind: 'gps', label: say('useGps') + (pinned ? '' : '  \u2713') })
+    rows.push({ kind: 'search', label: say('searchTitle') })
     this.places.forEach((place) => {
       const here = pinned && coords && Math.abs(place.lat - coords.lat) < 0.001 && Math.abs(place.lon - coords.lon) < 0.001
       const name = place.label || `${place.lat.toFixed(2)}, ${place.lon.toFixed(2)}`
@@ -118,6 +119,10 @@ Page({
       saveSettings({ place: 'gps' })
       clearCoords()
       replace({ url: 'page/index' })
+      return
+    }
+    if (row.kind === 'search') {
+      push({ url: 'page/search' })
       return
     }
     if (row.kind === 'place') {

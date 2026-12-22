@@ -2,9 +2,19 @@ import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
 import { push } from '@zos/router'
+import { queryPermission, requestPermission } from '@zos/app'
 import { Geolocation, Vibrator, VIBRATOR_SCENE_SHORT_STRONG } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
-import { FRESH_MS, isFresh, loadCoords, loadForecast, saveCoords, saveForecast } from '../utils/cache'
+import {
+  FRESH_MS,
+  isFresh,
+  loadCoords,
+  loadForecast,
+  saveCoords,
+  saveForecast,
+  saveLocationInfo,
+} from '../utils/cache'
+import { createLocationFlow, decimalOf, validPoint } from '../utils/location'
 import { shortForecast } from '../utils/text'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
@@ -27,13 +37,9 @@ const COLORS = {
 const MAIN_TEXT_MAX = 22
 const BIG_TEXT_MAX = 17
 
-// Wait this long for a GPS fix before the GPS status is checked.
-const GPS_WAIT_MS = 30000
-// While the sensor is still positioning, check again after this time. The
-// approximate position is not used while GPS is active.
-const GPS_RECHECK_MS = 30000
-// An approximate position older than this is asked again on the next start.
-const APPROX_MAX_AGE_MS = 6 * 60 * 60 * 1000
+const LOCATION_PERMISSION = 'device:os.geolocation'
+// Wait this long for the permission answer before the approximate fallback.
+const PERMISSION_WAIT_MS = 30000
 
 const BOX = {
   x: px(70),
@@ -85,9 +91,11 @@ Page(
       this.state.message = this.state.forecast ? '' : 'locating'
       this.geo = null
       this.onGeo = null
-      this.approxTimer = null
+      this.flow = null
       this.approxBusy = false
-      this.gotGps = false
+      this.permissionTimer = null
+      this.permission = '--'
+      this.gpsState = '--'
       this.destroyed = false
     },
 
@@ -161,92 +169,192 @@ Page(
       this.loadWeather(false)
     },
 
+    onResume() {
+      if (this.flow) this.flow.refreshApprox()
+    },
+
     // The watch follows the GPS unless the user picked a saved place.
     startLocation() {
       if (this.settings.place === 'pinned') return
-      // After the wait, check the GPS status. An approximate position is used
-      // only when GPS is unavailable or invalid.
-      this.approxTimer = setTimeout(() => {
-        this.approxTimer = null
-        this.checkGps()
-      }, GPS_WAIT_MS)
-      try {
-        this.geo = new Geolocation()
-        this.onGeo = () => {
-          const geo = this.geo
-          if (!geo || geo.getStatus() !== 'A') return
-          const lat = decimalOf(geo.getLatitude({ format: 'DD' }))
-          const lon = decimalOf(geo.getLongitude({ format: 'DD' }))
-          if (!isFinite(lat) || !isFinite(lon)) return
+      this.flow = createLocationFlow({
+        gpsStatus: () => this.geoStatus(),
+        getCoords: () => this.state.coords,
+        requestApprox: (reloadOnFail) => this.requestApproxLocation(reloadOnFail),
+        onGpsFix: (lat, lon, moved) => this.gpsFix(lat, lon, moved),
+      })
+      this.askLocationPermission()
+    },
 
-          this.gotGps = true
-          this.stopApproxTimer()
-          const prev = this.state.coords
-          const moved = !prev || prev.approx || Math.abs(prev.lat - lat) > 0.02 || Math.abs(prev.lon - lon) > 0.02
-          this.state.coords = { lat, lon, approx: false, at: Date.now() }
-          if (moved) {
-            saveCoords(lat, lon)
-            this.loadWeather(true)
+    // Ask for the location permission first. A missing permission is a common
+    // reason why the GPS sensor never gives a fix.
+    askLocationPermission() {
+      let value = 1
+      try {
+        if (typeof queryPermission === 'function') {
+          const answer = queryPermission({ permissions: [LOCATION_PERMISSION] })
+          if (Array.isArray(answer) && answer.length) value = Number(answer[0])
+        }
+      } catch (error) {
+        value = 1
+      }
+
+      if (value === 2) {
+        this.permission = '2'
+        this.updateLocationInfo()
+        this.beginGps()
+        return
+      }
+
+      if (value === 0 && typeof requestPermission === 'function') {
+        let settled = false
+        const finish = (granted) => {
+          if (settled) return
+          settled = true
+          if (this.permissionTimer) {
+            clearTimeout(this.permissionTimer)
+            this.permissionTimer = null
+          }
+          if (granted) {
+            this.permission = '2'
+            this.updateLocationInfo()
+            this.beginGps()
+          } else {
+            this.gpsDenied()
           }
         }
+        try {
+          const result = requestPermission({
+            permissions: [LOCATION_PERMISSION],
+            callback: (answer) => finish(Array.isArray(answer) && Number(answer[0]) === 2),
+          })
+          if (result === 2) {
+            finish(true)
+            return
+          }
+          if (result === 0) {
+            // The permission dialog is open. If it gives no answer, for example
+            // on the emulator, use the approximate position after a short wait.
+            // A late permission grant still starts the GPS sensor.
+            this.permissionTimer = setTimeout(() => {
+              this.permissionTimer = null
+              if (this.destroyed || settled) return
+              this.gpsDenied('?')
+            }, PERMISSION_WAIT_MS)
+            return
+          }
+        } catch (error) {
+          // Fall through to the denied path.
+        }
+        finish(false)
+        return
+      }
+
+      if (value === 0) {
+        this.gpsDenied()
+        return
+      }
+
+      // Unknown permission state on this firmware: try the sensor as before.
+      this.permission = '1'
+      this.updateLocationInfo()
+      this.beginGps()
+    },
+
+    beginGps() {
+      if (this.destroyed || this.settings.place === 'pinned') return
+      try {
+        this.geo = new Geolocation()
+      } catch (error) {
+        this.geo = null
+        this.gpsState = '--'
+        this.updateLocationInfo()
+        if (this.flow) this.flow.gpsUnavailable()
+        return
+      }
+      this.onGeo = () => {
+        const geo = this.geo
+        if (!geo) return
+        if (this.geoStatus() !== 'A') return
+        const lat = decimalOf(geo.getLatitude({ format: 'DD' }))
+        const lon = decimalOf(geo.getLongitude({ format: 'DD' }))
+        if (!validPoint(lat, lon)) return
+        if (this.flow) this.flow.gpsFix(lat, lon)
+      }
+      try {
         this.geo.onChange(this.onGeo)
         this.geo.start()
       } catch (error) {
         this.geo = null
-        // No usable GPS sensor: use the phone approximate position now.
-        this.stopApproxTimer()
-        this.requestApproxLocation()
-      }
-    },
-
-    stopApproxTimer() {
-      if (!this.approxTimer) return
-      clearTimeout(this.approxTimer)
-      this.approxTimer = null
-    },
-
-    // True while the Geolocation sensor is actively positioning.
-    gpsActive() {
-      if (!this.geo) return false
-      try {
-        return this.geo.getStatus() === 'A'
-      } catch (error) {
-        return false
-      }
-    },
-
-    // After the wait: keep waiting while GPS is active. Fall back only when the
-    // sensor is unavailable or the positioning status is invalid.
-    checkGps() {
-      if (this.destroyed || this.settings.place === 'pinned' || this.gotGps) return
-      if (this.gpsActive()) {
-        this.approxTimer = setTimeout(() => {
-          this.approxTimer = null
-          this.checkGps()
-        }, GPS_RECHECK_MS)
+        this.gpsState = '--'
+        this.updateLocationInfo()
+        if (this.flow) this.flow.gpsUnavailable()
         return
       }
-      this.maybeApprox()
+      if (this.flow) this.flow.start()
+      this.updateLocationInfo()
     },
 
-    // Called when GPS is not active. Keep a real GPS fix, and keep a recent
-    // approximate position. Otherwise ask the phone.
-    maybeApprox() {
-      if (this.destroyed || this.settings.place === 'pinned' || this.gotGps) return
-      if (this.gpsActive()) return
-      const coords = this.state.coords
-      if (coords && !coords.approx) return
-      if (coords && coords.approx && Date.now() - (coords.at || 0) < APPROX_MAX_AGE_MS) return
-      this.requestApproxLocation()
+    // Sensor status: 'A' is positioning in progress, 'V' is invalid.
+    geoStatus() {
+      let status = 'V'
+      if (this.geo) {
+        try {
+          status = this.geo.getStatus() === 'A' ? 'A' : 'V'
+        } catch (error) {
+          status = 'V'
+        }
+      }
+      if (status !== this.gpsState) {
+        this.gpsState = status
+        this.updateLocationInfo()
+      }
+      return status
+    },
+
+    gpsFix(lat, lon, moved) {
+      this.gpsState = 'A'
+      this.state.coords = { lat, lon, approx: false, city: '', at: Date.now() }
+      this.updateLocationInfo()
+      if (moved) {
+        saveCoords(lat, lon)
+        this.loadWeather(true, true)
+      }
+    },
+
+    // `permission` is '0' for a denied permission, or '?' when the dialog
+    // gave no answer.
+    gpsDenied(permission) {
+      this.permission = permission || '0'
+      this.updateLocationInfo()
+      if (!this.state.coords) {
+        this.state.message = this.noLocationMessage()
+        this.render()
+      }
+      // GPS is not allowed. Use the phone approximate position instead.
+      if (this.flow) this.flow.gpsUnavailable()
+    },
+
+    updateLocationInfo() {
+      saveLocationInfo({
+        permission: this.permission,
+        gps: this.gpsState,
+      })
+    },
+
+    noLocationMessage() {
+      return this.permission === '0' ? 'gpsDenied' : 'waitingGps'
     },
 
     // Ask the phone for an approximate position from its internet address.
-    // Returns true when a request starts. `reloadOnFail` loads the forecast
-    // with the saved position if the request fails.
+    // Returns true when a request starts.
+    // `reloadOnFail` loads the forecast with the saved position if it fails.
     requestApproxLocation(reloadOnFail) {
       if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return false
       // Never use an approximate position while the GPS sensor is active.
-      if (this.gpsActive()) return false
+      if (this.geoStatus() === 'A') return false
+      const existing = this.state.coords
+      // Keep a real GPS fix that is already saved.
+      if (existing && existing.approx !== true) return false
       this.approxBusy = true
       this.request({ method: 'LOCATION_APPROX' }, { timeout: 15000 })
         .then((reply) => {
@@ -254,22 +362,17 @@ Page(
           const data = reply && reply.ok && reply.data
           const lat = data ? Number(data.lat) : NaN
           const lon = data ? Number(data.lon) : NaN
-          if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+          if (!validPoint(lat, lon)) {
             if (!this.state.coords) {
-              this.state.message = 'waitingGps'
+              this.state.message = this.noLocationMessage()
               this.render()
             } else if (reloadOnFail) {
               this.loadWeather(true, true)
             }
             return
           }
-          // A real GPS fix that came in while this request ran wins.
-          const current = this.state.coords
-          if (this.gotGps && current && !current.approx) return
-          this.state.coords = { lat, lon, approx: true, at: Date.now() }
-          saveCoords(lat, lon, true)
-          this.state.message = ''
-          this.loadWeather(true, true)
+          const city = data.city ? String(data.city) : ''
+          this.applyApproxPosition(lat, lon, city)
         })
         .catch(() => {
           if (this.destroyed) return
@@ -284,6 +387,18 @@ Page(
           this.approxBusy = false
         })
       return true
+    },
+
+    applyApproxPosition(lat, lon, city) {
+      if (this.destroyed || !validPoint(lat, lon)) return
+      // A real GPS fix that came in while the request ran wins.
+      const current = this.state.coords
+      if (this.flow && this.flow.active() && current && current.approx !== true) return
+      this.state.coords = { lat, lon, approx: true, city: city || '', at: Date.now() }
+      saveCoords(lat, lon, true, city || '')
+      this.state.message = ''
+      this.updateLocationInfo()
+      this.loadWeather(true, true)
     },
 
     // Today's text forecast: the same page the week rows open, with index 0.
@@ -306,18 +421,15 @@ Page(
 
       const coords = this.state.coords
       if (!coords) {
-        this.state.message = this.state.message === 'locating' ? 'locating' : 'waitingGps'
+        this.state.message = this.state.message === 'locating' ? 'locating' : this.noLocationMessage()
         this.render()
         // A tap on the source line asks for an approximate position at once.
-        if (force) this.requestApproxLocation()
+        if (force && this.flow) this.flow.tap(false)
         return
       }
-      // A source line tap refreshes an approximate position too. Do not do this
-      // while GPS is active, and do not loop after a fresh position is saved.
-      if (force && !keepApprox && coords.approx && !this.gpsActive()) {
-        this.requestApproxLocation(true)
-        return
-      }
+      // A source line tap refreshes an approximate position too. The location
+      // flow keeps the GPS-active rule and stops a refresh loop.
+      if (force && this.flow && this.flow.tap(keepApprox)) return
 
       this.state.busy = true
       this.state.message = ''
@@ -325,6 +437,7 @@ Page(
 
       this.request({ method: 'WEATHER_GET', params: { lat: coords.lat, lon: coords.lon } }, { timeout: 30000 })
         .then((reply) => {
+          if (this.destroyed) return
           if (reply && reply.ok && reply.data) {
             const previous = this.state.forecast
             const stored = saveForecast(reply.data)
@@ -340,11 +453,12 @@ Page(
           }
         })
         .catch(() => {
+          if (this.destroyed) return
           this.state.message = 'phoneOff'
         })
         .then(() => {
           this.state.busy = false
-          this.render()
+          if (!this.destroyed) this.render()
         })
     },
 
@@ -371,8 +485,10 @@ Page(
       const busy = this.state.busy ? say('updating') : ''
       const condMax = this.settings.big ? BIG_TEXT_MAX : MAIN_TEXT_MAX
 
-      const approx = this.state.coords && this.state.coords.approx ? '~ ' : ''
-      ui.loc.setProperty(prop.TEXT, `${approx}${forecast.locationLabel || ''}`)
+      const coords = this.state.coords
+      const approx = coords && coords.approx ? '~ ' : ''
+      const place = coords && coords.approx && coords.city ? coords.city : forecast.locationLabel || ''
+      ui.loc.setProperty(prop.TEXT, `${approx}${place}`)
       ui.temp.setProperty(prop.TEXT, `${degreeOf(u.tempOf(now.temp))}${u.temp}`)
       ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', condMax))
       ui.hilo.setProperty(prop.TEXT, highLow(today, u, say))
@@ -394,7 +510,14 @@ Page(
 
     onDestroy() {
       this.destroyed = true
-      this.stopApproxTimer()
+      if (this.permissionTimer) {
+        clearTimeout(this.permissionTimer)
+        this.permissionTimer = null
+      }
+      if (this.flow) {
+        this.flow.stop()
+        this.flow = null
+      }
       if (!this.geo) return
       try {
         this.geo.offChange(this.onGeo)
@@ -427,15 +550,6 @@ function vibrate() {
 
 function degreeOf(value) {
   return value === null || value === undefined ? '--' : `${value}°`
-}
-
-// Decimal degrees from a number or from a DMS object that some firmware sends.
-function decimalOf(value) {
-  if (typeof value === 'number') return value
-  if (!value || typeof value !== 'object') return NaN
-  const dd = Number(value.degrees) + Number(value.minutes || 0) / 60 + Number(value.seconds || 0) / 3600
-  if (!isFinite(dd)) return NaN
-  return /^[SW]$/i.test(String(value.direction || '')) ? -dd : dd
 }
 
 function highLow(day, u, say) {

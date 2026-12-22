@@ -21,6 +21,7 @@ const format = await load('utils/format.js')
 const layout = await load('utils/layout.js')
 const textUtil = await load('utils/text.js')
 const fixture = await load('utils/fixture.js')
+const location = await load('utils/location.js')
 
 const say = (key, vars) => i18n.t('en', key, vars)
 
@@ -246,23 +247,62 @@ test('parseIpLocation and fetchApproxLocation: use the first service with a vali
   assert.equal(forecast.parseIpLocation({ latitude: 'bad', longitude: 1 }), null)
   assert.equal(forecast.parseIpLocation({ latitude: 0, longitude: 0 }), null)
   assert.equal(forecast.parseIpLocation({ latitude: 120, longitude: 10 }), null)
-  assert.deepEqual(forecast.parseIpLocation({ latitude: 42.9633635, longitude: -85.6680938 }), {
+  assert.deepEqual(forecast.parseIpLocation({ latitude: 42.9633635, longitude: -85.6680938, city: 'Grand Rapids' }), {
     lat: 42.9633635,
     lon: -85.6680938,
+    city: 'Grand Rapids',
   })
   assert.deepEqual(forecast.parseIpLocation({ latitude: '30.0516', longitude: '-95.4707' }), {
     lat: 30.0516,
     lon: -95.4707,
+    city: '',
   })
   const calls = []
-  const location = await forecast.fetchApproxLocation(async (url) => {
+  const approx = await forecast.fetchApproxLocation(async (url) => {
     calls.push(url)
     if (url.includes('ipwho.is')) throw new Error('HTTP 503')
-    return { latitude: '30.0516', longitude: '-95.4707' }
+    return { latitude: '30.0516', longitude: '-95.4707', city: 'Spring' }
   })
-  assert.deepEqual(location, { lat: 30.0516, lon: -95.4707 })
+  assert.deepEqual(approx, { lat: 30.0516, lon: -95.4707, city: 'Spring' })
   assert.equal(calls.length, 2, 'the second service is used when the first fails')
   assert.equal(await forecast.fetchApproxLocation(async () => ({})), null)
+})
+
+test('geocodingUrl and searchCities: city search results', async () => {
+  const url = forecast.geocodingUrl('New York', 'de')
+  assert.equal(
+    url,
+    'https://geocoding-api.open-meteo.com/v1/search?name=New%20York&count=5&language=de&format=json',
+  )
+  const seen = []
+  const results = await forecast.searchCities(async (requestUrl) => {
+    seen.push(requestUrl)
+    return {
+      results: [
+        { name: 'Paris', admin1: 'Ile-de-France', country: 'France', country_code: 'FR', latitude: 48.8534, longitude: 2.3488 },
+        { name: 'Paris', admin1: 'Texas', country: 'United States', country_code: 'US', latitude: 33.66, longitude: -95.55 },
+        { name: '', latitude: 1, longitude: 2 },
+        { name: 'Bad', latitude: 200, longitude: 2 },
+        { name: 'A', latitude: 1, longitude: 1 },
+        { name: 'B', latitude: 2, longitude: 2 },
+        { name: 'C', latitude: 3, longitude: 3 },
+        { name: 'D', latitude: 4, longitude: 4 },
+        { name: 'E', latitude: 5, longitude: 5 },
+      ],
+    }
+  }, 'Paris', 'fr')
+  assert.equal(seen.length, 1)
+  assert.ok(seen[0].includes('name=Paris'))
+  assert.ok(seen[0].includes('language=fr'))
+  assert.equal(results.length, 5, 'no more than five results')
+  assert.equal(results[0].label, 'Paris, FR')
+  assert.equal(results[0].labelText, 'Paris, Ile-de-France, FR')
+  assert.equal(results[1].label, 'Paris, US')
+  assert.equal(results[0].lat, 48.8534)
+  const empty = await forecast.searchCities(async () => {
+    throw new Error('must not be called')
+  }, '   ', 'en')
+  assert.deepEqual(empty, [])
 })
 
 // ----------------------------------------------------------------- units.js
@@ -420,6 +460,194 @@ test('paginate: a word taller than the box still goes on its own page', () => {
   const measure = (text) => (text.length > 5 ? 100 : 10)
   const pages = layout.paginate('tiny enormouslylongword', measure, 50)
   assert.deepEqual(pages, ['tiny', 'enormouslylongword'])
+})
+
+// --------------------------------------------------------- utils/location.js
+
+function fakeClock() {
+  let nextId = 0
+  const jobs = new Map()
+  return {
+    schedule(fn, ms) {
+      nextId += 1
+      jobs.set(nextId, { fn, ms })
+      return nextId
+    },
+    cancel(id) {
+      jobs.delete(id)
+    },
+    delays() {
+      return Array.from(jobs.values()).map((job) => job.ms)
+    },
+    fireNext() {
+      const first = jobs.entries().next()
+      if (first.done) return false
+      const [id, job] = first.value
+      jobs.delete(id)
+      job.fn()
+      return true
+    },
+    count() {
+      return jobs.size
+    },
+  }
+}
+
+test('location flow: 30 s wait then fallback on an invalid GPS status', () => {
+  const clock = fakeClock()
+  const requests = []
+  const flow = location.createLocationFlow({
+    gpsStatus: () => 'V',
+    getCoords: () => null,
+    requestApprox: (reloadOnFail) => {
+      requests.push({ reloadOnFail })
+      return true
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  assert.equal(location.GPS_WAIT_MS, 30000)
+  flow.start()
+  assert.deepEqual(clock.delays(), [30000])
+  assert.equal(requests.length, 0, 'no fallback before the wait ends')
+  clock.fireNext()
+  assert.deepEqual(requests, [{ reloadOnFail: false }])
+  assert.equal(clock.count(), 0)
+})
+
+test('location flow: A status keeps waiting and does not fall back', () => {
+  const clock = fakeClock()
+  const requests = []
+  let status = 'A'
+  const flow = location.createLocationFlow({
+    gpsStatus: () => status,
+    getCoords: () => null,
+    requestApprox: () => {
+      requests.push('approx')
+      return true
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  flow.start()
+  clock.fireNext()
+  assert.equal(requests.length, 0, 'still positioning: no approximate request')
+  assert.deepEqual(clock.delays(), [30000], 'checks again later')
+  assert.equal(flow.active(), true)
+  status = 'V'
+  clock.fireNext()
+  assert.deepEqual(requests, ['approx'])
+  assert.equal(clock.count(), 0)
+})
+
+test('location flow: a GPS fix stops the timer and replaces an approximate position', () => {
+  const clock = fakeClock()
+  const fixes = []
+  const flow = location.createLocationFlow({
+    gpsStatus: () => 'A',
+    getCoords: () => ({ lat: 48.85, lon: 2.35, approx: true, at: 1 }),
+    requestApprox: () => {
+      throw new Error('must not fall back')
+    },
+    onGpsFix: (lat, lon, moved) => fixes.push({ lat, lon, moved }),
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  flow.start()
+  assert.equal(clock.count(), 1)
+  flow.gpsFix(48.86, 2.36)
+  assert.deepEqual(fixes, [{ lat: 48.86, lon: 2.36, moved: true }])
+  assert.equal(clock.count(), 0)
+})
+
+test('location helpers: fixReplaces, DMS decimal and valid points', () => {
+  assert.equal(location.fixReplaces(null, 1, 1), true)
+  assert.equal(location.fixReplaces({ lat: 1, lon: 1, approx: true }, 1, 1), true)
+  assert.equal(location.fixReplaces({ lat: 1, lon: 1, approx: false }, 1.01, 1.01), false)
+  assert.equal(location.fixReplaces({ lat: 1, lon: 1, approx: false }, 1.03, 1.01), true)
+  assert.equal(location.decimalOf(12.5), 12.5)
+  assert.equal(location.decimalOf({ degrees: 42, minutes: 57, seconds: 0, direction: 'N' }), 42.95)
+  assert.equal(location.decimalOf({ degrees: 85, minutes: 40, seconds: 0, direction: 'W' }), -(85 + 40 / 60))
+  assert.ok(isNaN(location.decimalOf('bad')))
+  assert.equal(location.validPoint(42.9, -85.6), true)
+  assert.equal(location.validPoint(0, 0), false)
+  assert.equal(location.validPoint(200, 1), false)
+  assert.equal(location.validPoint(NaN, 1), false)
+})
+
+test('location flow: source line tap refreshes an approximate position', () => {
+  const clock = fakeClock()
+  const calls = []
+  let status = 'V'
+  let coords = { lat: 42.9, lon: -85.6, approx: true, at: 100 }
+  const flow = location.createLocationFlow({
+    gpsStatus: () => status,
+    getCoords: () => coords,
+    requestApprox: (reloadOnFail) => {
+      calls.push({ reloadOnFail })
+      return true
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  assert.equal(flow.tap(false), true)
+  assert.deepEqual(calls, [{ reloadOnFail: true }])
+  assert.equal(flow.tap(true), false, 'a fresh approximate position does not refresh again')
+  status = 'A'
+  assert.equal(flow.tap(false), false, 'no approximate refresh while GPS is active')
+  status = 'V'
+  coords = { lat: 42.9, lon: -85.6, approx: false, at: 100 }
+  assert.equal(flow.tap(false), false, 'no approximate refresh for a real GPS position')
+  coords = null
+  assert.equal(flow.tap(false), true, 'no position: ask for an approximate one')
+  assert.deepEqual(calls[1], { reloadOnFail: false })
+})
+
+test('location flow: old approximate position refresh and stop', () => {
+  const clock = fakeClock()
+  const calls = []
+  let status = 'V'
+  let coords = { lat: 1, lon: 2, approx: true, at: 1000 }
+  let now = 1000 + location.APPROX_MAX_AGE_MS - 1
+  const flow = location.createLocationFlow({
+    now: () => now,
+    gpsStatus: () => status,
+    getCoords: () => coords,
+    requestApprox: (reloadOnFail) => {
+      calls.push({ reloadOnFail })
+      return true
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  assert.equal(flow.refreshApprox(), false, 'a fresh approximate position is kept')
+  now = 1000 + location.APPROX_MAX_AGE_MS
+  assert.equal(flow.refreshApprox(), true, 'an old approximate position is refreshed')
+  assert.deepEqual(calls, [{ reloadOnFail: false }])
+  status = 'A'
+  now += location.APPROX_MAX_AGE_MS
+  assert.equal(flow.refreshApprox(), false, 'no refresh while GPS is active')
+  status = 'V'
+  coords = { lat: 1, lon: 2, approx: false, at: 0 }
+  assert.equal(flow.refreshApprox(), false, 'no refresh for a real GPS position')
+
+  const stopFlow = location.createLocationFlow({
+    gpsStatus: () => 'V',
+    getCoords: () => null,
+    requestApprox: () => {
+      calls.push('late')
+      return true
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  stopFlow.start()
+  assert.equal(clock.count(), 1)
+  stopFlow.stop()
+  assert.equal(clock.count(), 0, 'stop clears the timer')
+  stopFlow.start()
+  assert.equal(clock.count(), 0, 'start does nothing after stop')
+  assert.equal(calls.indexOf('late'), -1)
 })
 
 // ------------------------------------------------------------- utils/text.js

@@ -3,6 +3,7 @@ import { getDeviceInfo } from '@zos/device'
 import { back } from '@zos/router'
 import { t } from '../utils/i18n'
 import { loadSettings } from '../utils/settings'
+import { loadLocationInfo } from '../utils/cache'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -19,6 +20,7 @@ Page({
 
   onInit() {
     this.settings = loadSettings()
+    this.locationInfo = loadLocationInfo()
   },
 
   build() {
@@ -27,6 +29,9 @@ Page({
     const height = screen.height
     const lang = this.settings.lang
     const say = (key, vars) => t(lang, key, vars)
+    const info = this.locationInfo || {}
+    const diagGps = info.gps || '--'
+    const diagPerm = info.permission || '--'
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: width, h: height, color: COLORS.bg })
 
     // Round screens narrow at the bottom. Keep both buttons inside the circle
@@ -64,7 +69,9 @@ Page({
           `${say('nwsDown')}: ${say('helpNwsDown')}`,
           `${say('locating')}: ${say('helpLocating')}`,
           `${say('waitingGps')}: ${say('helpWaitingGps')}`,
+          `${say('gpsDenied')}: ${say('helpGpsDenied')}`,
           `~: ${say('helpApprox')}`,
+          say('helpDiag', { gps: diagGps, perm: diagPerm }),
           `${say('noData')}: ${say('helpNoData')}`,
           `${say('updating').trim()}: ${say('helpUpdating')}`,
         ].join('\n'),
@@ -95,7 +102,7 @@ Page({
     })
     // Use the largest text size that keeps both pages inside the body box.
     // Longer languages use a smaller size instead of clipping the last line.
-    const bodySizes = [0.035, 0.0325, 0.03].map((share) => Math.round(width * share))
+    const bodySizes = [0.035, 0.0325, 0.03, 0.0275, 0.025].map((share) => Math.round(width * share))
     const measure = (text, size) => {
       const layout = getTextLayout(text, { text_size: size, text_width: contentW, wrapped: 1 })
       return layout && layout.height ? layout.height : 0

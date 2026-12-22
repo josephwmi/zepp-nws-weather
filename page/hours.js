@@ -1,7 +1,7 @@
 import { createWidget, widget, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
-import { loadForecast } from '../utils/cache'
+import { loadCoords, loadForecast } from '../utils/cache'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
@@ -19,6 +19,7 @@ const COLORS = {
 Page({
   onInit() {
     this.forecast = loadForecast()
+    this.coords = loadCoords()
     this.settings = loadSettings()
   },
 
@@ -62,6 +63,9 @@ Page({
       return
     }
 
+    const coords = this.coords
+    const approx = coords && coords.approx ? '~ ' : ''
+    const place = coords && coords.approx && coords.city ? coords.city : forecast.locationLabel || ''
     createWidget(widget.TEXT, {
       x: px(60),
       y: px(64) + top,
@@ -71,7 +75,7 @@ Page({
       text_size: px(20),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
-      text: forecast.locationLabel || '',
+      text: `${approx}${place}`,
     })
 
     const rows = hours.map((hour, index) => ({

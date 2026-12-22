@@ -1,6 +1,6 @@
 {
   "name": "zepp-nws-weather",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "description": "Seven day forecast for Amazfit watches (Zepp OS) using the US National Weather Service, with Open-Meteo as the world-wide fallback",
   "main": "app.js",
@@ -12,6 +12,7 @@
     "test": "node --test tools/test.mjs",
     "icon": "node tools/make-icon.mjs",
     "screens": "node tools/make-screens.mjs",
+    "release": "node tools/release.mjs",
     "postinstall": "node tools/patch-zml.mjs"
   },
   "dependencies": {

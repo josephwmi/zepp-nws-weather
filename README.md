@@ -2,11 +2,12 @@
 
 A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
 
-* It reads your GPS position on the watch. While the watch is still looking for
-  GPS, the app waits for a real GPS fix. If GPS is unavailable or invalid, the
-  phone gets an approximate position from its internet connection (IP address).
-  The place name then starts with `~`. A later GPS fix replaces the approximate
-  position.
+* It reads your GPS position on the watch. At the first start the app checks
+  the location permission and asks for it when needed. While the watch is still
+  looking for GPS, the app waits for a real GPS fix. If GPS is unavailable or
+  invalid, the phone gets an approximate position from its internet connection
+  (IP address). The place name then starts with `~` and shows the city name
+  when it is known. A later GPS fix replaces the approximate position.
 * It asks the US National Weather Service (NWS) for the forecast. NWS is the
   official source inside the United States.
 * If the position is outside the US, or NWS fails, it uses Open-Meteo. Open-Meteo
@@ -29,6 +30,9 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   temperature and rain chance for each hour.
 * Tap the place name on the main page to open **Places and settings**:
   - **Use my GPS** follows the watch position again.
+  - **Find a city**: type a city name on the letter grid, pick a result, and the
+    app saves it as a place and uses it. City search uses the Open-Meteo
+    geocoding service.
   - **Save this place** stores the current place. You can save up to 5 places.
     The page shows `Place saved`, `Place already saved` for the same position,
     or `Limit of 5 places reached` when five places exist. Tap a saved place
@@ -58,6 +62,11 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
     position.
   - `Waiting for GPS`: allow location access for the app, or check the phone
     connection.
+  - `Location off`: the location permission is not allowed for the app. Tap the
+    place name, open **Help**, and check the location line to see the GPS status
+    and permission code. `Location: GPS A, permission 2` means GPS is looking
+    and permission is allowed. `V` means GPS is invalid, `0` means location is
+    not allowed, and `?` means the permission dialog gave no answer.
   - `No data`: no forecast yet. Open the main page once.
   - `Offline`: no connection to the phone. Check Bluetooth and the Zepp app.
   - `Error`: the weather service did not answer. Tap the source line to try
@@ -77,9 +86,10 @@ watch page  --(Bluetooth, ZML)-->  app-side (phone, inside Zepp app)  --(HTTPS)-
 watch page  <--(Bluetooth, ZML)--  app-side
 ```
 
-* `page/index.js` reads the GPS position and sends it to the phone side. When
-  GPS fails, it asks the phone side for an approximate position
-  (`LOCATION_APPROX`).
+* `page/index.js` checks the location permission, reads the GPS position, and
+  sends it to the phone side. When GPS fails, it asks the phone side for an
+  approximate position (`LOCATION_APPROX`). `page/search.js` sends a city name
+  to the phone side (`GEOCODE_SEARCH`).
 * `app-side/index.js` makes the HTTP requests and sends back one data object.
 * `app-side/forecast.js` holds the URLs and the two normalisers. Both providers
   give the same shape, so the watch shows the same layout for each.
@@ -94,6 +104,7 @@ watch page  <--(Bluetooth, ZML)--  app-side
 | Open-Meteo | Fallback, world wide | No key | 10,000 calls per day for non-commercial use. Data is CC BY 4.0: keep the "Open-Meteo" label on the screen. |
 | Open-Meteo air quality `air-quality-api.open-meteo.com` | Air quality (US AQI), both paths | No key | Same Open-Meteo limits. |
 | ipwho.is, then `get.geojs.io` | Approximate position when GPS fails | No key | Free tiers; used only on a GPS failure. |
+| Open-Meteo geocoding `geocoding-api.open-meteo.com` | City search | No key | Same Open-Meteo limits; up to 5 results per search. |
 
 NWS sends no sunrise, sunset, UV or rain nowcast values. When NWS answers, the
 phone side makes one more small Open-Meteo request for those values, so the sun
@@ -112,8 +123,9 @@ The request count is low:
   reopen sends no request.
 * After 30 minutes the app asks again.
 * The app also asks again when the GPS fix moves by more than about 2 km.
-* An approximate position is asked again on the next start when it is older than
-  6 hours.
+* An approximate position is asked again when it is older than 6 hours, for
+  example when the app returns to the front. A source line tap always gets a
+  new approximate position.
 * Long press the **7 days** button, or tap the source line, to force a new
   forecast. If the position is approximate, a tap on the source line also gets
   a new approximate position.
@@ -129,7 +141,7 @@ app does not use this fallback while the GPS sensor is actively positioning.
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.5.1 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.5.2 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -167,9 +179,14 @@ scan the QR code.
 
 ## The first start
 
-The watch asks for the location permission when you install the app. Accept it.
-Allow location access for the app in the Zepp app too, if the watch shows
-`Waiting for GPS`. If GPS is unavailable or invalid, the app shows the forecast
+The app checks the location permission on start and asks for it when needed.
+Accept it. If the permission dialog gives no answer after 30 seconds, the app
+uses the approximate position and the **Help** page shows `?` for the
+permission code. A later permission grant still starts GPS.
+Allow location access for the app in the Zepp app too, if the watch
+shows `Location off` or `Waiting for GPS`. The **Help** page shows the last GPS
+status and permission code (`A` = looking, `V` = invalid; `2` = allowed,
+`0` = not allowed, `?` = no answer). If GPS is unavailable or invalid, the app shows the forecast
 for the approximate position from the phone internet connection. The place name
 then starts with `~`.
 
@@ -188,9 +205,29 @@ npm test
 ```
 
 This runs `tools/test.mjs` in Node. It needs no network and no watch. It covers
-the forecast parsing (both providers and the request order), the unit change,
-the four languages, the rain line text, the age line, the new-alert check,
-the saved places, the text cut for one line and the text page split.
+the forecast parsing (both providers and the request order), city search, the
+IP approximate position, the unit change, the four languages, the rain line
+text, the age line, the new-alert check, the saved places, the text cut for one
+line, the text page split, and the watch location flow (30-second wait, active
+GPS status, invalid fallback, source line tap refresh and timer stop).
+
+## Release
+
+```bash
+npm run release -- patch          # version 1.5.1 -> 1.5.2, code + 1
+npm run release -- minor          # version 1.5.1 -> 1.6.0
+npm run release -- major          # version 1.5.1 -> 2.0.0
+npm run release -- 1.6.0          # exact version
+npm run release -- patch --dry-run
+```
+
+The release script updates `package.json`, `package-lock.json`, `app.json`,
+the NWS User-Agent in `app-side/forecast.js`, the `README.md` User-Agent line
+and `CHANGELOG.md`. It runs the tests and build, commits, tags, pushes `main`
+and the tag with the GitHub credentials in the local git credential store,
+then publishes the GitHub release with the built `.zab` file. The release notes
+come from the CHANGELOG `## Unreleased` section, or from a file with
+`--notes <file>`.
 
 ## Units
 
@@ -212,8 +249,10 @@ page/days.js           seven day list page
 page/text.js           detailed NWS text forecast, with day labels and pages
 page/hours.js          next 12 hours page
 page/menu.js           places and settings page
-page/help.js           source line and status message help page
+page/help.js           source line, status message and location state help page
+page/search.js         city search letter grid and results
 utils/cache.js         storage of the forecast, time stamp, GPS fix, approximate position and places
+utils/location.js      GPS wait, active GPS status, fallback and tap refresh (no imports, tested)
 utils/settings.js      language, units, text size and place mode settings
 utils/i18n.js          screen text in English, German, Spanish and French
 utils/units.js         unit change (°F/°C, mph/km/h)
@@ -222,6 +261,7 @@ utils/layout.js        text split into pages (no imports, used by the test)
 utils/text.js          one-line text cut
 tools/check-forecast.mjs  live API check
 tools/test.mjs         offline tests (npm test)
+tools/release.mjs      bump version, test, build, commit, tag, push, GitHub release
 store/icon-240.png     240x240 icon for the app store
 tools/make-icon.mjs    draws the icons
 ```

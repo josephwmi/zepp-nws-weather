@@ -25,11 +25,12 @@
 const NWS_BASE = 'https://api.weather.gov'
 const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
 const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
+const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search'
 // Approximate location from the phone internet address, for when GPS fails.
 const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.5.1 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.5.2 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -124,7 +125,7 @@ export async function fetchForecast(getJson, lat, lon) {
   return data
 }
 
-/** Latitude and longitude of an IP geolocation answer, or null. */
+/** Latitude, longitude and city of an IP geolocation answer, or null. */
 export function parseIpLocation(json) {
   if (!json || json.success === false) return null
   const lat = Number(json.latitude)
@@ -132,7 +133,8 @@ export function parseIpLocation(json) {
   if (!isFinite(lat) || !isFinite(lon)) return null
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
   if (lat === 0 && lon === 0) return null
-  return { lat, lon }
+  const city = typeof json.city === 'string' ? json.city.trim() : ''
+  return { lat, lon, city }
 }
 
 /** Ask each IP geolocation service until one gives a position, or return null. */
@@ -146,6 +148,44 @@ export async function fetchApproxLocation(getJson) {
     }
   }
   return null
+}
+
+/** Open-Meteo city search URL. */
+export function geocodingUrl(query, lang) {
+  const params = [
+    `name=${encodeURIComponent(String(query || '').trim())}`,
+    'count=5',
+    `language=${encodeURIComponent(String(lang || 'en'))}`,
+    'format=json',
+  ]
+  return `${GEOCODING_BASE}?${params.join('&')}`
+}
+
+/** City search results: name, region, country code, coordinates and labels. */
+export function normalizeGeocoding(json) {
+  const results = json && Array.isArray(json.results) ? json.results : []
+  const list = []
+  for (const item of results) {
+    const lat = Number(item.latitude)
+    const lon = Number(item.longitude)
+    if (!isFinite(lat) || !isFinite(lon)) continue
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+    const name = String(item.name || '').trim()
+    if (!name) continue
+    const admin1 = String(item.admin1 || '').trim()
+    const country = String(item.country_code || item.country || '').trim()
+    const label = [name, country].filter(Boolean).join(', ')
+    const labelText = [name, admin1, country].filter(Boolean).join(', ')
+    list.push({ name, lat, lon, label, labelText })
+    if (list.length >= 5) break
+  }
+  return list
+}
+
+export async function searchCities(getJson, query, lang) {
+  const text = String(query || '').trim()
+  if (!text) return []
+  return normalizeGeocoding(await getJson(geocodingUrl(text, lang), {}))
 }
 
 export function normalizeNws(input) {

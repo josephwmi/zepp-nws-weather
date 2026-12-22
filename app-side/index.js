@@ -1,5 +1,5 @@
 import { BaseSideService } from '@zeppos/zml/base-side'
-import { fetchApproxLocation, fetchForecast } from './forecast'
+import { fetchApproxLocation, fetchForecast, searchCities } from './forecast'
 
 AppSideService(
   BaseSideService({
@@ -51,6 +51,17 @@ AppSideService(
           res(null, { ok: true, data: location })
         } catch (error) {
           res(null, { ok: false, error: (error && error.message) || 'location service failed' })
+        }
+        return
+      }
+
+      if (req && req.method === 'GEOCODE_SEARCH') {
+        const params = req.params || {}
+        try {
+          const results = await searchCities(getJson, params.query, String(params.lang || 'en'))
+          res(null, { ok: true, data: { results } })
+        } catch (error) {
+          res(null, { ok: false, error: (error && error.message) || 'search failed' })
         }
         return
       }

@@ -1,5 +1,39 @@
 # Change log
 
+## 1.5.2
+
+**Added**
+
+- City search with Open-Meteo geocoding. The letter grid page finds a city,
+  saves it as a place and uses it for the forecast.
+- Location permission check and request at start. A denied permission shows
+  `Location off`, and the Help page shows the GPS status and permission code.
+- An approximate position shows the city name from the IP geolocation answer
+  and refreshes on resume when it is older than 6 hours.
+- A release script: `npm run release -- <patch|minor|major|X.Y.Z>` updates the
+  version files, runs the tests and build, commits, tags, pushes and publishes
+  the GitHub release.
+
+**Changed**
+
+- The version number is 1.5.2, code 15.
+
+
+- The watch location flow is in `utils/location.js` and has offline tests for
+  the wait, the active GPS status, the fallback, the source line refresh and
+  the timer stop.
+
+**Fixed**
+
+- The Help page uses smaller text sizes when needed, so long translations in
+  German, French and Spanish still fit on the round 480 px screen with the new
+  `~` line and location line.
+- City search uses the page request helper, so the watch can send
+  `GEOCODE_SEARCH` to the phone side.
+- If the location permission dialog gives no answer after 30 seconds, the app
+  uses the approximate position and the Help page shows `?` for the permission
+  code. A later permission grant still starts GPS.
+
 ## 1.5.1
 
 **Fixed**
