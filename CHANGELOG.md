@@ -2,6 +2,12 @@
 
 ## 1.5.3
 
+**Fixed**
+
+- The release script restores the version files when `npm test` or
+  `npm run build` fails, so a failed release does not leave half-bumped files
+  in the working tree.
+
 **Changed**
 
 - The version number is 1.5.3, code 16.
