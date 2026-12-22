@@ -10,8 +10,29 @@ AppSideService(
       // { status, statusText, headers, body } and throws on network errors.
       const getJson = async (url, headers) => {
         const response = await this.fetch({ url, method: 'GET', headers: headers || {}, timeout: 9000 })
-        const body = typeof response.body === 'string' ? JSON.parse(response.body) : response.body
-        const status = response.status || (body && body.status) || 200
+        const responseStatus = Number(response.status) || 0
+        const contentType = headerOf(response.headers, 'content-type')
+        let body = response.body
+
+        if (typeof body === 'string') {
+          const type = contentType.toLowerCase()
+          // A non-JSON answer, for example an HTML error page, is a service
+          // failure. Do not try to parse it as JSON.
+          if (type && type.indexOf('json') < 0) {
+            throw new Error(responseStatus >= 400 ? `HTTP ${responseStatus}` : `not JSON (${type})`)
+          }
+          const trimmed = body.replace(/^\uFEFF/, '').trim()
+          if (!type && trimmed.charAt(0) !== '{' && trimmed.charAt(0) !== '[') {
+            throw new Error(responseStatus >= 400 ? `HTTP ${responseStatus}` : 'not JSON')
+          }
+          try {
+            body = JSON.parse(trimmed)
+          } catch (error) {
+            throw new Error(responseStatus >= 400 ? `HTTP ${responseStatus}` : 'not JSON')
+          }
+        }
+
+        const status = responseStatus || Number(body && body.status) || 200
         if (status >= 400) {
           const title = body && body.title ? ` ${body.title}` : ''
           throw new Error(`HTTP ${status}${title}`)
@@ -60,3 +81,13 @@ AppSideService(
     onDestroy() {},
   })
 )
+
+// Header value without regard to the key case. ZML headers can hold a string or
+// a list of strings.
+function headerOf(headers, name) {
+  if (!headers || typeof headers !== 'object') return ''
+  const key = Object.keys(headers).find((item) => item.toLowerCase() === name)
+  const value = key ? headers[key] : ''
+  if (Array.isArray(value)) return value.length ? String(value[0]) : ''
+  return value === undefined || value === null ? '' : String(value)
+}

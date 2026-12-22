@@ -27,8 +27,11 @@ const COLORS = {
 const MAIN_TEXT_MAX = 22
 const BIG_TEXT_MAX = 17
 
-// Wait this long for a GPS fix before the phone approximate position is asked.
-const GPS_WAIT_MS = 15000
+// Wait this long for a GPS fix before the GPS status is checked.
+const GPS_WAIT_MS = 30000
+// While the sensor is still positioning, check again after this time. The
+// approximate position is not used while GPS is active.
+const GPS_RECHECK_MS = 30000
 // An approximate position older than this is asked again on the next start.
 const APPROX_MAX_AGE_MS = 6 * 60 * 60 * 1000
 
@@ -161,10 +164,11 @@ Page(
     // The watch follows the GPS unless the user picked a saved place.
     startLocation() {
       if (this.settings.place === 'pinned') return
-      // If GPS has no fix in time, ask the phone for an approximate position.
+      // After the wait, check the GPS status. An approximate position is used
+      // only when GPS is unavailable or invalid.
       this.approxTimer = setTimeout(() => {
         this.approxTimer = null
-        this.maybeApprox()
+        this.checkGps()
       }, GPS_WAIT_MS)
       try {
         this.geo = new Geolocation()
@@ -201,10 +205,35 @@ Page(
       this.approxTimer = null
     },
 
-    // Called when the GPS wait time is over. Keep a real GPS fix, and keep a
-    // recent approximate position. Otherwise ask the phone.
+    // True while the Geolocation sensor is actively positioning.
+    gpsActive() {
+      if (!this.geo) return false
+      try {
+        return this.geo.getStatus() === 'A'
+      } catch (error) {
+        return false
+      }
+    },
+
+    // After the wait: keep waiting while GPS is active. Fall back only when the
+    // sensor is unavailable or the positioning status is invalid.
+    checkGps() {
+      if (this.destroyed || this.settings.place === 'pinned' || this.gotGps) return
+      if (this.gpsActive()) {
+        this.approxTimer = setTimeout(() => {
+          this.approxTimer = null
+          this.checkGps()
+        }, GPS_RECHECK_MS)
+        return
+      }
+      this.maybeApprox()
+    },
+
+    // Called when GPS is not active. Keep a real GPS fix, and keep a recent
+    // approximate position. Otherwise ask the phone.
     maybeApprox() {
       if (this.destroyed || this.settings.place === 'pinned' || this.gotGps) return
+      if (this.gpsActive()) return
       const coords = this.state.coords
       if (coords && !coords.approx) return
       if (coords && coords.approx && Date.now() - (coords.at || 0) < APPROX_MAX_AGE_MS) return
@@ -212,8 +241,12 @@ Page(
     },
 
     // Ask the phone for an approximate position from its internet address.
-    requestApproxLocation() {
-      if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return
+    // Returns true when a request starts. `reloadOnFail` loads the forecast
+    // with the saved position if the request fails.
+    requestApproxLocation(reloadOnFail) {
+      if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return false
+      // Never use an approximate position while the GPS sensor is active.
+      if (this.gpsActive()) return false
       this.approxBusy = true
       this.request({ method: 'LOCATION_APPROX' }, { timeout: 15000 })
         .then((reply) => {
@@ -225,6 +258,8 @@ Page(
             if (!this.state.coords) {
               this.state.message = 'waitingGps'
               this.render()
+            } else if (reloadOnFail) {
+              this.loadWeather(true, true)
             }
             return
           }
@@ -234,18 +269,21 @@ Page(
           this.state.coords = { lat, lon, approx: true, at: Date.now() }
           saveCoords(lat, lon, true)
           this.state.message = ''
-          this.loadWeather(true)
+          this.loadWeather(true, true)
         })
         .catch(() => {
           if (this.destroyed) return
           if (!this.state.coords) {
             this.state.message = 'phoneOff'
             this.render()
+          } else if (reloadOnFail) {
+            this.loadWeather(true, true)
           }
         })
         .then(() => {
           this.approxBusy = false
         })
+      return true
     },
 
     // Today's text forecast: the same page the week rows open, with index 0.
@@ -262,7 +300,7 @@ Page(
     },
 
     // A saved forecast under 30 minutes old is used again, unless `force` is set.
-    loadWeather(force) {
+    loadWeather(force, keepApprox) {
       if (!force && isFresh(this.state.forecast)) return
       if (this.state.busy) return
 
@@ -272,6 +310,12 @@ Page(
         this.render()
         // A tap on the source line asks for an approximate position at once.
         if (force) this.requestApproxLocation()
+        return
+      }
+      // A source line tap refreshes an approximate position too. Do not do this
+      // while GPS is active, and do not loop after a fresh position is saved.
+      if (force && !keepApprox && coords.approx && !this.gpsActive()) {
+        this.requestApproxLocation(true)
         return
       }
 

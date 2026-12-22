@@ -1,12 +1,28 @@
 # Change log
 
+## 1.5.1
+
+**Fixed**
+
+- An approximate position is not requested while the GPS sensor is active. The
+  app keeps waiting for a real GPS fix, and falls back only when GPS is
+  unavailable or invalid.
+- The phone side checks the response content type before it parses JSON, so an
+  HTML error page counts as a service failure.
+- A tap on the source line refreshes an approximate position together with the
+  forecast.
+
+**Changed**
+
+- The version number is 1.5.1, code 14.
+
 ## 1.5.0
 
 **Added**
 
-- When GPS gives no fix after about 15 seconds, the app gets an approximate
-  position from the phone internet address (IP geolocation). The place name
-  starts with `~` until a GPS fix replaces it.
+- When GPS is unavailable or invalid, the app gets an approximate position
+  from the phone internet address (IP geolocation). While the watch is still
+  looking for GPS, the app waits for a real GPS fix. The place name   starts with `~` until a GPS fix replaces it.
 - GPS latitude and longitude also accept the DMS object form that some
   firmware sends.
 

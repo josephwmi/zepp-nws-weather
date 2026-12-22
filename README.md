@@ -2,10 +2,11 @@
 
 A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
 
-* It reads your GPS position on the watch. If there is no GPS fix after about
-  15 seconds, the phone gets an approximate position from its internet
-  connection (IP address). The place name then starts with `~`. A later GPS
-  fix replaces the approximate position.
+* It reads your GPS position on the watch. While the watch is still looking for
+  GPS, the app waits for a real GPS fix. If GPS is unavailable or invalid, the
+  phone gets an approximate position from its internet connection (IP address).
+  The place name then starts with `~`. A later GPS fix replaces the approximate
+  position.
 * It asks the US National Weather Service (NWS) for the forecast. NWS is the
   official source inside the United States.
 * If the position is outside the US, or NWS fails, it uses Open-Meteo. Open-Meteo
@@ -113,19 +114,22 @@ The request count is low:
 * The app also asks again when the GPS fix moves by more than about 2 km.
 * An approximate position is asked again on the next start when it is older than
   6 hours.
-* Long press the **7 days** button to force a new forecast.
+* Long press the **7 days** button, or tap the source line, to force a new
+  forecast. If the position is approximate, a tap on the source line also gets
+  a new approximate position.
 
-If GPS gives no fix, the phone asks an IP geolocation service for an
-approximate position: `ipwho.is` first, then `get.geojs.io`. Both are free and
-need no key. The service sees the phone internet address, the same address it
-uses for every HTTPS request. The position is city-level and not exact.
+If GPS is unavailable or invalid, the phone asks an IP geolocation service for
+an approximate position: `ipwho.is` first, then `get.geojs.io`. Both are free
+and need no key. The service sees the phone internet address, the same address
+it uses for every HTTPS request. The position is city-level and not exact. The
+app does not use this fallback while the GPS sensor is actively positioning.
 
 ## Before you install
 
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.5.0 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.5.1 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -165,9 +169,9 @@ scan the QR code.
 
 The watch asks for the location permission when you install the app. Accept it.
 Allow location access for the app in the Zepp app too, if the watch shows
-`Waiting for GPS`. If GPS still fails, the app shows the forecast for the
-approximate position from the phone internet connection. The place name then
-starts with `~`.
+`Waiting for GPS`. If GPS is unavailable or invalid, the app shows the forecast
+for the approximate position from the phone internet connection. The place name
+then starts with `~`.
 
 ## Checks
 

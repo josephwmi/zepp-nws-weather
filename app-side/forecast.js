@@ -29,7 +29,7 @@ const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.5.0 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.5.1 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
