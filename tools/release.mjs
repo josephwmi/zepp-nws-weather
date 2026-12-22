@@ -51,8 +51,24 @@ function replaceOnce(text, search, replacement, file) {
   return text.replace(search, replacement)
 }
 
-const packageJson = JSON.parse(readFileSync('package.json', 'utf8'))
-const appJson = JSON.parse(readFileSync('app.json', 'utf8'))
+// Original text of every file the version bump changes. A failed test or build
+// writes these back, so the working tree is not left half-bumped.
+const sources = {
+  'package.json': readFileSync('package.json', 'utf8'),
+  'package-lock.json': readFileSync('package-lock.json', 'utf8'),
+  'app.json': readFileSync('app.json', 'utf8'),
+  'app-side/forecast.js': readFileSync('app-side/forecast.js', 'utf8'),
+  'README.md': readFileSync('README.md', 'utf8'),
+  'CHANGELOG.md': readFileSync('CHANGELOG.md', 'utf8'),
+}
+
+function restoreVersionFiles() {
+  for (const file of Object.keys(sources)) writeFileSync(file, sources[file])
+  console.log('Version files restored to their state before the release.')
+}
+
+const packageJson = JSON.parse(sources['package.json'])
+const appJson = JSON.parse(sources['app.json'])
 const oldVersion = packageJson.version
 const oldCode = Number(appJson.app.version.code) || 0
 const next = nextVersion(oldVersion, kind)
@@ -61,7 +77,7 @@ const newCode = oldCode + 1
 
 console.log(`Weather 7d release: ${oldVersion} (code ${oldCode}) -> ${newVersion} (code ${newCode})`)
 
-const changelogSource = readFileSync('CHANGELOG.md', 'utf8')
+const changelogSource = sources['CHANGELOG.md']
 const hasUnreleased = changelogSource.includes('## Unreleased')
 const notesText = notesFile ? readFileSync(notesFile, 'utf8').trim() : ''
 
@@ -79,21 +95,21 @@ if (dryRun) {
 
 // ------------------------------------------------------------ version files
 
-let pkg = readFileSync('package.json', 'utf8')
+let pkg = sources['package.json']
 pkg = replaceOnce(pkg, `"version": "${oldVersion}"`, `"version": "${newVersion}"`, 'package.json')
 writeFileSync('package.json', pkg)
 
-const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'))
+const lock = JSON.parse(sources['package-lock.json'])
 if (lock.version) lock.version = newVersion
 if (lock.packages && lock.packages['']) lock.packages[''].version = newVersion
 writeFileSync('package-lock.json', `${JSON.stringify(lock, null, 2)}\n`)
 
-let app = readFileSync('app.json', 'utf8')
+let app = sources['app.json']
 app = replaceOnce(app, `"code": ${oldCode}`, `"code": ${newCode}`, 'app.json')
 app = replaceOnce(app, `"name": "${oldVersion}"`, `"name": "${newVersion}"`, 'app.json')
 writeFileSync('app.json', app)
 
-let forecast = readFileSync('app-side/forecast.js', 'utf8')
+let forecast = sources['app-side/forecast.js']
 forecast = replaceOnce(
   forecast,
   `ZeppWeather7d/${oldVersion} (kd8ybj@gmail.com)`,
@@ -102,7 +118,7 @@ forecast = replaceOnce(
 )
 writeFileSync('app-side/forecast.js', forecast)
 
-let readme = readFileSync('README.md', 'utf8')
+let readme = sources['README.md']
 readme = replaceOnce(
   readme,
   `ZeppWeather7d/${oldVersion} (kd8ybj@gmail.com)`,
@@ -143,8 +159,11 @@ const bodyText = notesText || section.replace(/^\s+|\s+$/g, '')
 
 function run(command, argv, extra) {
   const result = spawnSync(command, argv, Object.assign({ stdio: 'inherit', shell: process.platform === 'win32' }, extra || {}))
-  if (result.error) fail(`${command} failed to start: ${result.error.message}`)
-  if (result.status !== 0) fail(`${command} ${argv.join(' ')} failed with exit code ${result.status}`)
+  if (result.error || result.status !== 0) {
+    restoreVersionFiles()
+    if (result.error) fail(`${command} failed to start: ${result.error.message}`)
+    fail(`${command} ${argv.join(' ')} failed with exit code ${result.status}`)
+  }
 }
 
 run('npm', ['test'])
@@ -154,7 +173,10 @@ const assets = readdirSync('dist')
   .filter((name) => name.endsWith('.zab'))
   .map((name) => join('dist', name))
   .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-if (!assets.length) fail('no .zab file found in dist/')
+if (!assets.length) {
+  restoreVersionFiles()
+  fail('no .zab file found in dist/')
+}
 const asset = assets[0]
 console.log(`Build file: ${asset}`)
 

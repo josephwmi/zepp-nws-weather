@@ -141,7 +141,7 @@ app does not use this fallback while the GPS sensor is actively positioning.
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.5.2 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.5.3 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -225,9 +225,10 @@ The release script updates `package.json`, `package-lock.json`, `app.json`,
 the NWS User-Agent in `app-side/forecast.js`, the `README.md` User-Agent line
 and `CHANGELOG.md`. It runs the tests and build, commits, tags, pushes `main`
 and the tag with the GitHub credentials in the local git credential store,
-then publishes the GitHub release with the built `.zab` file. The release notes
-come from the CHANGELOG `## Unreleased` section, or from a file with
-`--notes <file>`.
+then publishes the GitHub release with the built `.zab` file. If `npm test` or
+`npm run build` fails, the script restores the version files to their state
+before the release. The release notes come from the CHANGELOG `## Unreleased`
+section, or from a file with `--notes <file>`.
 
 ## Units
 
