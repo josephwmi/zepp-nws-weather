@@ -2,7 +2,10 @@
 
 A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
 
-* It reads your GPS position on the watch.
+* It reads your GPS position on the watch. If there is no GPS fix after about
+  15 seconds, the phone gets an approximate position from its internet
+  connection (IP address). The place name then starts with `~`. A later GPS
+  fix replaces the approximate position.
 * It asks the US National Weather Service (NWS) for the forecast. NWS is the
   official source inside the United States.
 * If the position is outside the US, or NWS fails, it uses Open-Meteo. Open-Meteo
@@ -50,8 +53,10 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   `NWS · 2 h (text)` or `NWS+Open-Meteo · 2 h (text)`. Long press the
   **7 days** button, or tap the source line, to get a new forecast at any time.
 * The main page uses these short status messages:
-  - `Locating`: the watch is looking for GPS.
-  - `Waiting for GPS`: allow location access for the app.
+  - `Locating`: the watch is looking for GPS, or the phone gets an approximate
+    position.
+  - `Waiting for GPS`: allow location access for the app, or check the phone
+    connection.
   - `No data`: no forecast yet. Open the main page once.
   - `Offline`: no connection to the phone. Check Bluetooth and the Zepp app.
   - `Error`: the weather service did not answer. Tap the source line to try
@@ -71,7 +76,9 @@ watch page  --(Bluetooth, ZML)-->  app-side (phone, inside Zepp app)  --(HTTPS)-
 watch page  <--(Bluetooth, ZML)--  app-side
 ```
 
-* `page/index.js` reads the GPS position and sends it to the phone side.
+* `page/index.js` reads the GPS position and sends it to the phone side. When
+  GPS fails, it asks the phone side for an approximate position
+  (`LOCATION_APPROX`).
 * `app-side/index.js` makes the HTTP requests and sends back one data object.
 * `app-side/forecast.js` holds the URLs and the two normalisers. Both providers
   give the same shape, so the watch shows the same layout for each.
@@ -85,6 +92,7 @@ watch page  <--(Bluetooth, ZML)--  app-side
 | NWS `api.weather.gov` | First choice, US only | No key, but a `User-Agent` header is required | Fair use. Use the cache and do not poll quickly. |
 | Open-Meteo | Fallback, world wide | No key | 10,000 calls per day for non-commercial use. Data is CC BY 4.0: keep the "Open-Meteo" label on the screen. |
 | Open-Meteo air quality `air-quality-api.open-meteo.com` | Air quality (US AQI), both paths | No key | Same Open-Meteo limits. |
+| ipwho.is, then `get.geojs.io` | Approximate position when GPS fails | No key | Free tiers; used only on a GPS failure. |
 
 NWS sends no sunrise, sunset, UV or rain nowcast values. When NWS answers, the
 phone side makes one more small Open-Meteo request for those values, so the sun
@@ -103,14 +111,21 @@ The request count is low:
   reopen sends no request.
 * After 30 minutes the app asks again.
 * The app also asks again when the GPS fix moves by more than about 2 km.
+* An approximate position is asked again on the next start when it is older than
+  6 hours.
 * Long press the **7 days** button to force a new forecast.
+
+If GPS gives no fix, the phone asks an IP geolocation service for an
+approximate position: `ipwho.is` first, then `get.geojs.io`. Both are free and
+need no key. The service sees the phone internet address, the same address it
+uses for every HTTPS request. The position is city-level and not exact.
 
 ## Before you install
 
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.4.2 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.5.0 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -150,7 +165,9 @@ scan the QR code.
 
 The watch asks for the location permission when you install the app. Accept it.
 Allow location access for the app in the Zepp app too, if the watch shows
-`Waiting for GPS`.
+`Waiting for GPS`. If GPS still fails, the app shows the forecast for the
+approximate position from the phone internet connection. The place name then
+starts with `~`.
 
 ## Checks
 
@@ -192,7 +209,7 @@ page/text.js           detailed NWS text forecast, with day labels and pages
 page/hours.js          next 12 hours page
 page/menu.js           places and settings page
 page/help.js           source line and status message help page
-utils/cache.js         storage of the forecast, time stamp, GPS fix and places
+utils/cache.js         storage of the forecast, time stamp, GPS fix, approximate position and places
 utils/settings.js      language, units, text size and place mode settings
 utils/i18n.js          screen text in English, German, Spanish and French
 utils/units.js         unit change (°F/°C, mph/km/h)

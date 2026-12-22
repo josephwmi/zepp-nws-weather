@@ -27,6 +27,11 @@ const COLORS = {
 const MAIN_TEXT_MAX = 22
 const BIG_TEXT_MAX = 17
 
+// Wait this long for a GPS fix before the phone approximate position is asked.
+const GPS_WAIT_MS = 15000
+// An approximate position older than this is asked again on the next start.
+const APPROX_MAX_AGE_MS = 6 * 60 * 60 * 1000
+
 const BOX = {
   x: px(70),
   w: px(340),
@@ -77,6 +82,10 @@ Page(
       this.state.message = this.state.forecast ? '' : 'locating'
       this.geo = null
       this.onGeo = null
+      this.approxTimer = null
+      this.approxBusy = false
+      this.gotGps = false
+      this.destroyed = false
     },
 
     build() {
@@ -152,19 +161,25 @@ Page(
     // The watch follows the GPS unless the user picked a saved place.
     startLocation() {
       if (this.settings.place === 'pinned') return
+      // If GPS has no fix in time, ask the phone for an approximate position.
+      this.approxTimer = setTimeout(() => {
+        this.approxTimer = null
+        this.maybeApprox()
+      }, GPS_WAIT_MS)
       try {
         this.geo = new Geolocation()
         this.onGeo = () => {
           const geo = this.geo
           if (!geo || geo.getStatus() !== 'A') return
-          const lat = geo.getLatitude({ format: 'DD' })
-          const lon = geo.getLongitude({ format: 'DD' })
-          if (typeof lat !== 'number' || typeof lon !== 'number') return
+          const lat = decimalOf(geo.getLatitude({ format: 'DD' }))
+          const lon = decimalOf(geo.getLongitude({ format: 'DD' }))
           if (!isFinite(lat) || !isFinite(lon)) return
 
+          this.gotGps = true
+          this.stopApproxTimer()
           const prev = this.state.coords
-          const moved = !prev || Math.abs(prev.lat - lat) > 0.02 || Math.abs(prev.lon - lon) > 0.02
-          this.state.coords = { lat, lon }
+          const moved = !prev || prev.approx || Math.abs(prev.lat - lat) > 0.02 || Math.abs(prev.lon - lon) > 0.02
+          this.state.coords = { lat, lon, approx: false, at: Date.now() }
           if (moved) {
             saveCoords(lat, lon)
             this.loadWeather(true)
@@ -174,7 +189,63 @@ Page(
         this.geo.start()
       } catch (error) {
         this.geo = null
+        // No usable GPS sensor: use the phone approximate position now.
+        this.stopApproxTimer()
+        this.requestApproxLocation()
       }
+    },
+
+    stopApproxTimer() {
+      if (!this.approxTimer) return
+      clearTimeout(this.approxTimer)
+      this.approxTimer = null
+    },
+
+    // Called when the GPS wait time is over. Keep a real GPS fix, and keep a
+    // recent approximate position. Otherwise ask the phone.
+    maybeApprox() {
+      if (this.destroyed || this.settings.place === 'pinned' || this.gotGps) return
+      const coords = this.state.coords
+      if (coords && !coords.approx) return
+      if (coords && coords.approx && Date.now() - (coords.at || 0) < APPROX_MAX_AGE_MS) return
+      this.requestApproxLocation()
+    },
+
+    // Ask the phone for an approximate position from its internet address.
+    requestApproxLocation() {
+      if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return
+      this.approxBusy = true
+      this.request({ method: 'LOCATION_APPROX' }, { timeout: 15000 })
+        .then((reply) => {
+          if (this.destroyed) return
+          const data = reply && reply.ok && reply.data
+          const lat = data ? Number(data.lat) : NaN
+          const lon = data ? Number(data.lon) : NaN
+          if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            if (!this.state.coords) {
+              this.state.message = 'waitingGps'
+              this.render()
+            }
+            return
+          }
+          // A real GPS fix that came in while this request ran wins.
+          const current = this.state.coords
+          if (this.gotGps && current && !current.approx) return
+          this.state.coords = { lat, lon, approx: true, at: Date.now() }
+          saveCoords(lat, lon, true)
+          this.state.message = ''
+          this.loadWeather(true)
+        })
+        .catch(() => {
+          if (this.destroyed) return
+          if (!this.state.coords) {
+            this.state.message = 'phoneOff'
+            this.render()
+          }
+        })
+        .then(() => {
+          this.approxBusy = false
+        })
     },
 
     // Today's text forecast: the same page the week rows open, with index 0.
@@ -197,8 +268,10 @@ Page(
 
       const coords = this.state.coords
       if (!coords) {
-        this.state.message = 'waitingGps'
+        this.state.message = this.state.message === 'locating' ? 'locating' : 'waitingGps'
         this.render()
+        // A tap on the source line asks for an approximate position at once.
+        if (force) this.requestApproxLocation()
         return
       }
 
@@ -254,7 +327,8 @@ Page(
       const busy = this.state.busy ? say('updating') : ''
       const condMax = this.settings.big ? BIG_TEXT_MAX : MAIN_TEXT_MAX
 
-      ui.loc.setProperty(prop.TEXT, forecast.locationLabel || '')
+      const approx = this.state.coords && this.state.coords.approx ? '~ ' : ''
+      ui.loc.setProperty(prop.TEXT, `${approx}${forecast.locationLabel || ''}`)
       ui.temp.setProperty(prop.TEXT, `${degreeOf(u.tempOf(now.temp))}${u.temp}`)
       ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', condMax))
       ui.hilo.setProperty(prop.TEXT, highLow(today, u, say))
@@ -275,6 +349,8 @@ Page(
     },
 
     onDestroy() {
+      this.destroyed = true
+      this.stopApproxTimer()
       if (!this.geo) return
       try {
         this.geo.offChange(this.onGeo)
@@ -307,6 +383,15 @@ function vibrate() {
 
 function degreeOf(value) {
   return value === null || value === undefined ? '--' : `${value}°`
+}
+
+// Decimal degrees from a number or from a DMS object that some firmware sends.
+function decimalOf(value) {
+  if (typeof value === 'number') return value
+  if (!value || typeof value !== 'object') return NaN
+  const dd = Number(value.degrees) + Number(value.minutes || 0) / 60 + Number(value.seconds || 0) / 3600
+  if (!isFinite(dd)) return NaN
+  return /^[SW]$/i.test(String(value.direction || '')) ? -dd : dd
 }
 
 function highLow(day, u, say) {

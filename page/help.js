@@ -64,6 +64,7 @@ Page({
           `${say('nwsDown')}: ${say('helpNwsDown')}`,
           `${say('locating')}: ${say('helpLocating')}`,
           `${say('waitingGps')}: ${say('helpWaitingGps')}`,
+          `~: ${say('helpApprox')}`,
           `${say('noData')}: ${say('helpNoData')}`,
           `${say('updating').trim()}: ${say('helpUpdating')}`,
         ].join('\n'),

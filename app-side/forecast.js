@@ -25,9 +25,11 @@
 const NWS_BASE = 'https://api.weather.gov'
 const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1/forecast'
 const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
+// Approximate location from the phone internet address, for when GPS fails.
+const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.4.2 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.5.0 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -120,6 +122,30 @@ export async function fetchForecast(getJson, lat, lon) {
   data.note = notes.join('; ')
   data.aqi = await airQualityOf(getJson, lat, lon)
   return data
+}
+
+/** Latitude and longitude of an IP geolocation answer, or null. */
+export function parseIpLocation(json) {
+  if (!json || json.success === false) return null
+  const lat = Number(json.latitude)
+  const lon = Number(json.longitude)
+  if (!isFinite(lat) || !isFinite(lon)) return null
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
+  if (lat === 0 && lon === 0) return null
+  return { lat, lon }
+}
+
+/** Ask each IP geolocation service until one gives a position, or return null. */
+export async function fetchApproxLocation(getJson) {
+  for (const url of IP_GEO_URLS) {
+    try {
+      const location = parseIpLocation(await getJson(url, {}))
+      if (location) return location
+    } catch (error) {
+      // Try the next service.
+    }
+  }
+  return null
 }
 
 export function normalizeNws(input) {

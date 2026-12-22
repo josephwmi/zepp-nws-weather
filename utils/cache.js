@@ -29,11 +29,12 @@ export function isFresh(forecast) {
 export function loadCoords() {
   const coords = read(COORDS_KEY)
   if (!coords || typeof coords.lat !== 'number' || typeof coords.lon !== 'number') return null
-  return coords
+  return { lat: coords.lat, lon: coords.lon, at: Number(coords.at) || 0, approx: coords.approx === true }
 }
 
-export function saveCoords(lat, lon) {
-  write(COORDS_KEY, { lat, lon, at: Date.now() })
+/** `approx` is true for a position from the phone internet address, not GPS. */
+export function saveCoords(lat, lon, approx) {
+  write(COORDS_KEY, { lat, lon, at: Date.now(), approx: approx === true })
 }
 
 /** The "Use my GPS" action forgets the saved position, so the GPS fix is used. */

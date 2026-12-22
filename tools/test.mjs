@@ -240,6 +240,31 @@ test('fetchForecast (outside US): Open-Meteo with note and air quality', async (
   assert.equal(nwsCalled, 1, 'stops after the first NWS failure')
 })
 
+test('parseIpLocation and fetchApproxLocation: use the first service with a valid point', async () => {
+  assert.equal(forecast.parseIpLocation(null), null)
+  assert.equal(forecast.parseIpLocation({ success: false }), null)
+  assert.equal(forecast.parseIpLocation({ latitude: 'bad', longitude: 1 }), null)
+  assert.equal(forecast.parseIpLocation({ latitude: 0, longitude: 0 }), null)
+  assert.equal(forecast.parseIpLocation({ latitude: 120, longitude: 10 }), null)
+  assert.deepEqual(forecast.parseIpLocation({ latitude: 42.9633635, longitude: -85.6680938 }), {
+    lat: 42.9633635,
+    lon: -85.6680938,
+  })
+  assert.deepEqual(forecast.parseIpLocation({ latitude: '30.0516', longitude: '-95.4707' }), {
+    lat: 30.0516,
+    lon: -95.4707,
+  })
+  const calls = []
+  const location = await forecast.fetchApproxLocation(async (url) => {
+    calls.push(url)
+    if (url.includes('ipwho.is')) throw new Error('HTTP 503')
+    return { latitude: '30.0516', longitude: '-95.4707' }
+  })
+  assert.deepEqual(location, { lat: 30.0516, lon: -95.4707 })
+  assert.equal(calls.length, 2, 'the second service is used when the first fails')
+  assert.equal(await forecast.fetchApproxLocation(async () => ({})), null)
+})
+
 // ----------------------------------------------------------------- units.js
 
 test('displayUnits: auto keeps the provider units', () => {

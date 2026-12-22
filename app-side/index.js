@@ -1,24 +1,11 @@
 import { BaseSideService } from '@zeppos/zml/base-side'
-import { fetchForecast } from './forecast'
+import { fetchApproxLocation, fetchForecast } from './forecast'
 
 AppSideService(
   BaseSideService({
     onInit() {},
 
     async onRequest(req, res) {
-      if (!req || req.method !== 'WEATHER_GET') {
-        res(null, { ok: false, error: 'unknown method' })
-        return
-      }
-
-      const params = req.params || {}
-      const lat = Number(params.lat)
-      const lon = Number(params.lon)
-      if (!isFinite(lat) || !isFinite(lon)) {
-        res(null, { ok: false, error: 'bad coordinates' })
-        return
-      }
-
       // `this.fetch` is the ZML HTTP helper in the side service. It returns
       // { status, statusText, headers, body } and throws on network errors.
       const getJson = async (url, headers) => {
@@ -31,6 +18,33 @@ AppSideService(
         }
         if (!body) throw new Error('empty response')
         return body
+      }
+
+      if (req && req.method === 'LOCATION_APPROX') {
+        try {
+          const location = await fetchApproxLocation(getJson)
+          if (!location) {
+            res(null, { ok: false, error: 'no approximate location' })
+            return
+          }
+          res(null, { ok: true, data: location })
+        } catch (error) {
+          res(null, { ok: false, error: (error && error.message) || 'location service failed' })
+        }
+        return
+      }
+
+      if (!req || req.method !== 'WEATHER_GET') {
+        res(null, { ok: false, error: 'unknown method' })
+        return
+      }
+
+      const params = req.params || {}
+      const lat = Number(params.lat)
+      const lon = Number(params.lon)
+      if (!isFinite(lat) || !isFinite(lon)) {
+        res(null, { ok: false, error: 'bad coordinates' })
+        return
       }
 
       try {

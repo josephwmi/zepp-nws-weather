@@ -1,5 +1,19 @@
 # Change log
 
+## 1.5.0
+
+**Added**
+
+- When GPS gives no fix after about 15 seconds, the app gets an approximate
+  position from the phone internet address (IP geolocation). The place name
+  starts with `~` until a GPS fix replaces it.
+- GPS latitude and longitude also accept the DMS object form that some
+  firmware sends.
+
+**Changed**
+
+- The version number is 1.5.0, code 13.
+
 ## 1.4.2
 
 **Changed**
