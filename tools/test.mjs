@@ -499,8 +499,8 @@ test('location flow: 30 s wait then fallback on an invalid GPS status', () => {
   const flow = location.createLocationFlow({
     gpsStatus: () => 'V',
     getCoords: () => null,
-    requestApprox: (reloadOnFail) => {
-      requests.push({ reloadOnFail })
+    requestApprox: (reloadOnFail, force) => {
+      requests.push({ reloadOnFail, force })
       return true
     },
     schedule: clock.schedule,
@@ -511,7 +511,7 @@ test('location flow: 30 s wait then fallback on an invalid GPS status', () => {
   assert.deepEqual(clock.delays(), [30000])
   assert.equal(requests.length, 0, 'no fallback before the wait ends')
   clock.fireNext()
-  assert.deepEqual(requests, [{ reloadOnFail: false }])
+  assert.deepEqual(requests, [{ reloadOnFail: false, force: false }])
   assert.equal(clock.count(), 0)
 })
 
@@ -583,15 +583,15 @@ test('location flow: source line tap refreshes an approximate position', () => {
   const flow = location.createLocationFlow({
     gpsStatus: () => status,
     getCoords: () => coords,
-    requestApprox: (reloadOnFail) => {
-      calls.push({ reloadOnFail })
+    requestApprox: (reloadOnFail, force) => {
+      calls.push({ reloadOnFail, force })
       return true
     },
     schedule: clock.schedule,
     cancel: clock.cancel,
   })
   assert.equal(flow.tap(false), true)
-  assert.deepEqual(calls, [{ reloadOnFail: true }])
+  assert.deepEqual(calls, [{ reloadOnFail: true, force: true }])
   assert.equal(flow.tap(true), false, 'a fresh approximate position does not refresh again')
   status = 'A'
   assert.equal(flow.tap(false), false, 'no approximate refresh while GPS is active')
@@ -600,7 +600,7 @@ test('location flow: source line tap refreshes an approximate position', () => {
   assert.equal(flow.tap(false), false, 'no approximate refresh for a real GPS position')
   coords = null
   assert.equal(flow.tap(false), true, 'no position: ask for an approximate one')
-  assert.deepEqual(calls[1], { reloadOnFail: false })
+  assert.deepEqual(calls[1], { reloadOnFail: false, force: true })
 })
 
 test('location flow: old approximate position refresh and stop', () => {
@@ -613,8 +613,8 @@ test('location flow: old approximate position refresh and stop', () => {
     now: () => now,
     gpsStatus: () => status,
     getCoords: () => coords,
-    requestApprox: (reloadOnFail) => {
-      calls.push({ reloadOnFail })
+    requestApprox: (reloadOnFail, force) => {
+      calls.push({ reloadOnFail, force })
       return true
     },
     schedule: clock.schedule,
@@ -623,7 +623,7 @@ test('location flow: old approximate position refresh and stop', () => {
   assert.equal(flow.refreshApprox(), false, 'a fresh approximate position is kept')
   now = 1000 + location.APPROX_MAX_AGE_MS
   assert.equal(flow.refreshApprox(), true, 'an old approximate position is refreshed')
-  assert.deepEqual(calls, [{ reloadOnFail: false }])
+  assert.deepEqual(calls, [{ reloadOnFail: false, force: false }])
   status = 'A'
   now += location.APPROX_MAX_AGE_MS
   assert.equal(flow.refreshApprox(), false, 'no refresh while GPS is active')
@@ -648,6 +648,35 @@ test('location flow: old approximate position refresh and stop', () => {
   stopFlow.start()
   assert.equal(clock.count(), 0, 'start does nothing after stop')
   assert.equal(calls.indexOf('late'), -1)
+})
+
+test('location flow: onDone runs when the wait ends with no request', () => {
+  const clock = fakeClock()
+  let done = 0
+  const flow = location.createLocationFlow({
+    gpsStatus: () => 'V',
+    getCoords: () => ({ lat: 1, lon: 2, approx: false, at: 100 }),
+    requestApprox: () => true,
+    onDone: () => {
+      done += 1
+    },
+    schedule: clock.schedule,
+    cancel: clock.cancel,
+  })
+  flow.start()
+  clock.fireNext()
+  assert.equal(done, 1)
+  assert.equal(clock.count(), 0)
+})
+
+test('location cache: a fresh approximate answer is reused for six hours', () => {
+  const now = 1000000
+  assert.equal(location.cacheIsFresh(null, now), false)
+  assert.equal(location.cacheIsFresh({ lat: 1, lon: 2, at: now }, now), true)
+  assert.equal(location.cacheIsFresh({ lat: 1, lon: 2, at: now }, now + location.APPROX_MAX_AGE_MS - 1), true)
+  assert.equal(location.cacheIsFresh({ lat: 1, lon: 2, at: now }, now + location.APPROX_MAX_AGE_MS), false)
+  assert.equal(location.cacheIsFresh({ lat: 0, lon: 0, at: now }, now), false)
+  assert.equal(location.cacheIsFresh({ lat: 1, lon: 2, at: now + 1000 }, now), false)
 })
 
 // ------------------------------------------------------------- utils/text.js

@@ -10,11 +10,13 @@ import {
   isFresh,
   loadCoords,
   loadForecast,
+  loadIpCache,
   saveCoords,
   saveForecast,
+  saveIpCache,
   saveLocationInfo,
 } from '../utils/cache'
-import { createLocationFlow, decimalOf, validPoint } from '../utils/location'
+import { cacheIsFresh, createLocationFlow, decimalOf, validPoint } from '../utils/location'
 import { shortForecast } from '../utils/text'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
@@ -93,6 +95,9 @@ Page(
       this.onGeo = null
       this.flow = null
       this.approxBusy = false
+      this.searching = false
+      this.searchDots = 1
+      this.searchTimer = null
       this.permissionTimer = null
       this.permission = '--'
       this.gpsState = '--'
@@ -179,10 +184,37 @@ Page(
       this.flow = createLocationFlow({
         gpsStatus: () => this.geoStatus(),
         getCoords: () => this.state.coords,
-        requestApprox: (reloadOnFail) => this.requestApproxLocation(reloadOnFail),
+        requestApprox: (reloadOnFail, force) => this.requestApproxLocation(reloadOnFail, force),
         onGpsFix: (lat, lon, moved) => this.gpsFix(lat, lon, moved),
+        onDone: () => this.stopSearch(),
       })
+      this.startSearch()
       this.askLocationPermission()
+    },
+
+    // Moving dots show that the watch or the phone looks for the position.
+    startSearch() {
+      if (this.destroyed || this.searching || this.settings.place === 'pinned') return
+      this.searching = true
+      this.searchDots = 1
+      if (!this.searchTimer) {
+        this.searchTimer = setInterval(() => {
+          if (this.destroyed) return
+          this.searchDots = (this.searchDots % 3) + 1
+          this.render()
+        }, 500)
+      }
+      this.render()
+    },
+
+    stopSearch() {
+      if (!this.searching && !this.searchTimer) return
+      this.searching = false
+      if (this.searchTimer) {
+        clearInterval(this.searchTimer)
+        this.searchTimer = null
+      }
+      if (!this.destroyed) this.render()
     },
 
     // Ask for the location permission first. A missing permission is a common
@@ -313,6 +345,7 @@ Page(
 
     gpsFix(lat, lon, moved) {
       this.gpsState = 'A'
+      this.stopSearch()
       this.state.coords = { lat, lon, approx: false, city: '', at: Date.now() }
       this.updateLocationInfo()
       if (moved) {
@@ -332,6 +365,7 @@ Page(
       }
       // GPS is not allowed. Use the phone approximate position instead.
       if (this.flow) this.flow.gpsUnavailable()
+      else this.stopSearch()
     },
 
     updateLocationInfo() {
@@ -346,16 +380,25 @@ Page(
     },
 
     // Ask the phone for an approximate position from its internet address.
-    // Returns true when a request starts.
+    // Returns true when a request starts or a saved answer is used.
     // `reloadOnFail` loads the forecast with the saved position if it fails.
-    requestApproxLocation(reloadOnFail) {
+    // `force` skips the saved IP answer, for an explicit refresh.
+    requestApproxLocation(reloadOnFail, force) {
       if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return false
       // Never use an approximate position while the GPS sensor is active.
       if (this.geoStatus() === 'A') return false
       const existing = this.state.coords
       // Keep a real GPS fix that is already saved.
       if (existing && existing.approx !== true) return false
+      if (!force) {
+        const cached = loadIpCache()
+        if (cacheIsFresh(cached, Date.now())) {
+          this.applyApproxPosition(cached.lat, cached.lon, cached.city)
+          return true
+        }
+      }
       this.approxBusy = true
+      this.startSearch()
       this.request({ method: 'LOCATION_APPROX' }, { timeout: 15000 })
         .then((reply) => {
           if (this.destroyed) return
@@ -372,6 +415,7 @@ Page(
             return
           }
           const city = data.city ? String(data.city) : ''
+          saveIpCache(lat, lon, city)
           this.applyApproxPosition(lat, lon, city)
         })
         .catch(() => {
@@ -385,6 +429,7 @@ Page(
         })
         .then(() => {
           this.approxBusy = false
+          if (!this.destroyed && (!this.flow || !this.flow.active())) this.stopSearch()
         })
       return true
     },
@@ -394,6 +439,7 @@ Page(
       // A real GPS fix that came in while the request ran wins.
       const current = this.state.coords
       if (this.flow && this.flow.active() && current && current.approx !== true) return
+      this.stopSearch()
       this.state.coords = { lat, lon, approx: true, city: city || '', at: Date.now() }
       saveCoords(lat, lon, true, city || '')
       this.state.message = ''
@@ -466,9 +512,11 @@ Page(
       const lang = this.settings.lang
       const say = (key, vars) => t(lang, key, vars)
       const forecast = this.state.forecast
+      const locating = `${say('locating')}${'.'.repeat(this.searchDots)}`
       if (!forecast) {
         ui.temp.setProperty(prop.TEXT, '--')
-        ui.cond.setProperty(prop.TEXT, this.state.message ? say(this.state.message) : say('noData'))
+        const message = this.searching ? locating : this.state.message ? say(this.state.message) : say('noData')
+        ui.cond.setProperty(prop.TEXT, message)
         setText(ui.hilo, '')
         setText(ui.wind, '')
         setText(ui.extra, '')
@@ -503,9 +551,13 @@ Page(
       // forecast is old it shows the age instead of the time, for example
       // "NWS · 2 h old (text)". A problem message takes that place too.
       const textMark = today.detail ? say('textMark') : say('noTextMark')
-      const age = ageText(forecast.savedAt, Date.now(), FRESH_MS, say)
-      const status = this.state.message ? ` - ${say(this.state.message)}` : age ? ` · ${age}` : clockOf(forecast.savedAt)
-      ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${status}${busy}${textMark}`)
+      if (this.searching) {
+        ui.source.setProperty(prop.TEXT, locating)
+      } else {
+        const age = ageText(forecast.savedAt, Date.now(), FRESH_MS, say)
+        const status = this.state.message ? ` - ${say(this.state.message)}` : age ? ` · ${age}` : clockOf(forecast.savedAt)
+        ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${status}${busy}${textMark}`)
+      }
     },
 
     onDestroy() {
@@ -514,6 +566,11 @@ Page(
         clearTimeout(this.permissionTimer)
         this.permissionTimer = null
       }
+      if (this.searchTimer) {
+        clearInterval(this.searchTimer)
+        this.searchTimer = null
+      }
+      this.searching = false
       if (this.flow) {
         this.flow.stop()
         this.flow = null

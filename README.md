@@ -7,7 +7,9 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   looking for GPS, the app waits for a real GPS fix. If GPS is unavailable or
   invalid, the phone gets an approximate position from its internet connection
   (IP address). The place name then starts with `~` and shows the city name
-  when it is known. A later GPS fix replaces the approximate position.
+  when it is known. A later GPS fix replaces the approximate position. While
+  the app looks for a position, the screen shows `Locating` with moving
+  dots.
 * It asks the US National Weather Service (NWS) for the forecast. NWS is the
   official source inside the United States.
 * If the position is outside the US, or NWS fails, it uses Open-Meteo. Open-Meteo
@@ -58,8 +60,8 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   `NWS · 2 h (text)` or `NWS+Open-Meteo · 2 h (text)`. Long press the
   **7 days** button, or tap the source line, to get a new forecast at any time.
 * The main page uses these short status messages:
-  - `Locating`: the watch is looking for GPS, or the phone gets an approximate
-    position.
+  - `Locating...`: the watch is looking for GPS, or the phone gets an
+    approximate position. The dots move while the search is active.
   - `Waiting for GPS`: allow location access for the app, or check the phone
     connection.
   - `Location off`: the location permission is not allowed for the app. Tap the
@@ -93,8 +95,9 @@ watch page  <--(Bluetooth, ZML)--  app-side
 * `app-side/index.js` makes the HTTP requests and sends back one data object.
 * `app-side/forecast.js` holds the URLs and the two normalisers. Both providers
   give the same shape, so the watch shows the same layout for each.
-* `utils/cache.js` keeps the last forecast with the time it was saved, and the
-  last GPS fix. The screen has data at once at the next start.
+* `utils/cache.js` keeps the last forecast with the time it was saved, the last
+  GPS fix, and the last approximate position. The screen has data at once at
+  the next start.
 
 ## Weather providers
 
@@ -123,9 +126,9 @@ The request count is low:
   reopen sends no request.
 * After 30 minutes the app asks again.
 * The app also asks again when the GPS fix moves by more than about 2 km.
-* An approximate position is asked again when it is older than 6 hours, for
-  example when the app returns to the front. A source line tap always gets a
-  new approximate position.
+* The last approximate position from the phone is saved for 6 hours. The app
+  uses it again without a phone request when GPS fails. After 6 hours, and on
+  a source line tap, it asks the phone for a new approximate position.
 * Long press the **7 days** button, or tap the source line, to force a new
   forecast. If the position is approximate, a tap on the source line also gets
   a new approximate position.
@@ -141,7 +144,7 @@ app does not use this fallback while the GPS sensor is actively positioning.
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.5.3 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.5.4 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.

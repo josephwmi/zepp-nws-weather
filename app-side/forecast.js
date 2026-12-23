@@ -30,7 +30,7 @@ const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search'
 const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.5.3 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.5.4 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 

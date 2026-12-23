@@ -5,6 +5,7 @@ const FORECAST_KEY = 'weather.forecast.v1'
 const COORDS_KEY = 'weather.coords.v1'
 const PLACES_KEY = 'weather.places.v1'
 const LOCATION_INFO_KEY = 'weather.locationinfo.v1'
+const IP_CACHE_KEY = 'weather.ip.v1'
 
 // A saved forecast is used again while it is this young. Long press refetches.
 // Older data stays on the screen with an age line next to the source name.
@@ -42,6 +43,22 @@ export function loadCoords() {
 /** `approx` is true for a position from the phone internet address, not GPS. */
 export function saveCoords(lat, lon, approx, city) {
   write(COORDS_KEY, { lat, lon, at: Date.now(), approx: approx === true, city: city ? String(city) : '' })
+}
+
+/** Saved approximate answer from the phone IP geolocation service. */
+export function loadIpCache() {
+  const cache = read(IP_CACHE_KEY)
+  if (!cache || typeof cache.lat !== 'number' || typeof cache.lon !== 'number') return null
+  return {
+    lat: cache.lat,
+    lon: cache.lon,
+    at: Number(cache.at) || 0,
+    city: typeof cache.city === 'string' ? cache.city : '',
+  }
+}
+
+export function saveIpCache(lat, lon, city) {
+  write(IP_CACHE_KEY, { lat, lon, at: Date.now(), city: city ? String(city) : '' })
 }
 
 /** Short state for the Help page: permission and GPS status codes. */

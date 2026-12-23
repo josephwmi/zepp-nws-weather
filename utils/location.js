@@ -7,7 +7,7 @@ export const GPS_WAIT_MS = 30000
 // While the sensor is still positioning, check again after this time. The
 // approximate position is not used while GPS is active.
 export const GPS_RECHECK_MS = 30000
-// An approximate position older than this is asked again.
+// An approximate position or saved IP answer older than this is asked again.
 export const APPROX_MAX_AGE_MS = 6 * 60 * 60 * 1000
 
 /** Decimal degrees from a number or from a DMS object that some firmware sends. */
@@ -25,6 +25,15 @@ export function validPoint(lat, lon) {
   if (!isFinite(lat) || !isFinite(lon)) return false
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false
   return !(lat === 0 && lon === 0)
+}
+
+/** True when a saved approximate answer can be used again. */
+export function cacheIsFresh(cache, now) {
+  if (!cache || typeof cache !== 'object') return false
+  if (!validPoint(Number(cache.lat), Number(cache.lon))) return false
+  const at = Number(cache.at) || 0
+  const age = Number(now) - at
+  return at > 0 && age >= 0 && age < APPROX_MAX_AGE_MS
 }
 
 /** GPS sensor status: 'A' means positioning is in progress; 'V' is invalid. */
@@ -59,6 +68,7 @@ export function createLocationFlow(options) {
   const getCoords = opts.getCoords || (() => null)
   const requestApprox = opts.requestApprox || (() => false)
   const onGpsFix = opts.onGpsFix || (() => {})
+  const onDone = opts.onDone || (() => {})
   let timer = null
   let gotGps = false
   let destroyed = false
@@ -84,7 +94,7 @@ export function createLocationFlow(options) {
     const coords = getCoords()
     if (coords && coords.approx !== true) return false
     if (coords && !approxNeedsRefresh(coords, now())) return false
-    return requestApprox(false) !== false
+    return requestApprox(false, false) !== false
   }
 
   function waitDone() {
@@ -94,7 +104,7 @@ export function createLocationFlow(options) {
       return
     }
     stopTimer()
-    maybeApprox()
+    if (!maybeApprox()) onDone()
   }
 
   return {
@@ -114,16 +124,18 @@ export function createLocationFlow(options) {
     // position at once.
     gpsUnavailable() {
       stopTimer()
-      return requestApprox(false) !== false
+      const started = requestApprox(false, false) !== false
+      if (!started) onDone()
+      return started
     },
     // A source line tap or long press. Returns true when the fallback handles
     // the refresh; `keepApprox` is true after a fresh position is saved.
     tap(keepApprox) {
       if (destroyed) return false
       const coords = getCoords()
-      if (!coords) return requestApprox(false) !== false
+      if (!coords) return requestApprox(false, true) !== false
       if (keepApprox || coords.approx !== true || active()) return false
-      requestApprox(true)
+      requestApprox(true, true)
       return true
     },
     // Check for an old approximate position, for example on resume.

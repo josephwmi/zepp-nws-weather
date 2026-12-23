@@ -1,5 +1,19 @@
 # Change log
 
+## 1.5.4
+
+**Added**
+
+- Show `Locating...` while the app looks for a position. The dots move while
+  the watch or phone finds the position. The line fits with no clipping.
+- Save the last approximate position from the phone for 6 hours. The app
+  uses it again when GPS fails, and a tap on the source line asks for a new
+  approximate position.
+
+**Changed**
+
+- The version number is 1.5.4, code 17.
+
 ## 1.5.3
 
 **Fixed**
