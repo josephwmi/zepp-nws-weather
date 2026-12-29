@@ -9,27 +9,30 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   (IP address). The place name then starts with `~` and shows the city name
   when it is known. A later GPS fix replaces the approximate position. While
   the app looks for a position, the screen shows `Locating` with moving
-  dots.
+  dots. Tap the source line text `Use approximate position` during a GPS
+  search to skip the wait and use the approximate position at once.
 * It asks the US National Weather Service (NWS) for the forecast. NWS is the
   official source inside the United States.
 * If the position is outside the US, or NWS fails, it uses Open-Meteo. Open-Meteo
   covers the whole world.
 * The main page shows the current conditions and today's high, low and rain
   chance, the wind, the feel temperature, the humidity, the sunrise, the sunset
-  and the UV index. The **7 days** button opens the full week list. Each week row
-  shows the day, high and low, rain chance, weather, wind, sunrise, sunset and
-  UV index.
+  and   the UV index. The **7 days** button opens the full week list. Each week row
+  shows the day, high and low, rain chance and expected rain amount, weather,
+  wind, sunrise, sunset and UV index.
 * Tap the condition name on the main page to read today's detailed NWS text
   forecast, for example "Mostly cloudy, with a high near 52. Southwest wind
   around 12 mph." The source line ends with `(text)` or `(no text)`, so you know
   before you tap. The same text opens from a tap on a week row.
+* Each NWS day shows the daytime text and the separate night text, with `Day`
+  and `Night` labels. A day with only night text shows the night text.
 * This text comes from NWS only. A day without text opens a page that says
   "NWS text not available", so the tap is never ignored.
 * The main page also shows the dew point and the air quality (US AQI), and a
   rain line for the next hour, for example "Rain in about 30 min" or "No rain
   in the next hour". The rain line gives its place to a weather warning.
 * Tap the temperature on the main page to open the next 12 hours: time,
-  temperature and rain chance for each hour.
+  temperature, rain chance and expected rain amount for each hour.
 * Tap the place name on the main page to open **Places and settings**:
   - **Use my GPS** follows the watch position again.
   - **Find a city**: type a city name on the letter grid, pick a result, and the
@@ -39,19 +42,35 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
     The page shows `Place saved`, `Place already saved` for the same position,
     or `Limit of 5 places reached` when five places exist. Tap a saved place
     to use it instead of the GPS. **Clear saved places** removes them all.
-  - **Language**: English, German, Spanish or French. Day names and month names
-    follow the language. Condition names from the weather provider stay in
+  - **Language**: English, German, Spanish or French. Day names, month names
+    and weather condition names follow the language. Long NWS text stays in
     English.
   - **Units**: Auto keeps the units of the provider (°F and mph from NWS, °C and
     km/h from Open-Meteo). The other choices are °F with mph, or °C with km/h.
   - **Text size**: Normal or Large. Large text gives bigger letters on the main
     page, the week list and the text page, with fewer lines on the main page.
+    In Large mode the main page has a **More** button that opens all weather
+    data: feel temperature, humidity, dew point, sunrise, sunset, UV index,
+    air quality, rain line and expected rain amount.
+  - **Warnings**: starts or stops background warnings while the app is closed.
+    It asks for the background permission. The watch service gets a new
+    forecast through the phone every 30 minutes and shows a notification for
+    each new NWS warning. The notification opens the app.
   - **Help**: opens a short guide to the source line and the status messages.
 * The text page puts each day on a new line and shows the day name in bold. A
   long text goes on more than one page with a **Next** button, so no word is
   cut.
 * When a new NWS warning appears that the last forecast did not have, the watch
-  vibrates. The app must be open for this.
+  vibrates. The app must be open for this vibration.
+* Tap the warning line on the main page to open the warnings page. It shows all
+  active NWS warnings with severity, start and end time, area, full text and
+  instructions. The main warning line shows a count when more than one warning
+  is active.
+* The home-screen widget shows the place, current temperature, condition, high
+  and low, today's rain chance and amount, the next rain chance, and the source
+  time. Swipe left from the watchface to open it, and tap it to open the app.
+* Expected rain amounts come from Open-Meteo for both providers. The watch
+  shows millimetres with °C and inches with °F.
 * The source line shows which provider gave the forecast: `NWS`,
   `NWS+Open-Meteo`, or `Open-Meteo`. It also shows the local time the forecast
   was saved, the age of an older forecast, or a short status message.
@@ -59,6 +78,9 @@ A seven day forecast for Amazfit watches (Zepp OS 3.0 and later).
   forecast shows its age next to the source, for example
   `NWS · 2 h (text)` or `NWS+Open-Meteo · 2 h (text)`. Long press the
   **7 days** button, or tap the source line, to get a new forecast at any time.
+* An old forecast refreshes by itself while the main page stays open, and on
+  resume. After a failed automatic try, the app waits 5 minutes before the next
+  try.
 * The main page uses these short status messages:
   - `Locating...`: the watch is looking for GPS, or the phone gets an
     approximate position. The dots move while the search is active.
@@ -120,6 +142,10 @@ One more small request to the Open-Meteo air quality API gives the US air
 quality index. If that request fails, the main page shows no AQI value and the
 forecast is still shown.
 
+The extra Open-Meteo request also gives the expected rain amount for each day
+and hour, in millimetres. NWS does not send rain amounts. The watch converts
+the amount to inches when the display unit is °F.
+
 The request count is low:
 
 * The app uses the saved forecast while it is under 30 minutes old, so a quick
@@ -132,6 +158,9 @@ The request count is low:
 * Long press the **7 days** button, or tap the source line, to force a new
   forecast. If the position is approximate, a tap on the source line also gets
   a new approximate position.
+* When **Warnings** is on, the background service asks the phone for a new
+  forecast every 30 minutes while the app is closed. A failed try waits 5
+  minutes. The service saves the forecast for the app and the widget.
 
 If GPS is unavailable or invalid, the phone asks an IP geolocation service for
 an approximate position: `ipwho.is` first, then `get.geojs.io`. Both are free
@@ -144,7 +173,7 @@ app does not use this fallback while the GPS sensor is actively positioning.
 1. **Check your appId.** `app.json` has `app.appId` set to `1140269`. Change it
    if your Zepp developer console shows a different ID.
 2. **Check the contact in the NWS User-Agent.** `app-side/forecast.js` sends
-   `ZeppWeather7d/1.5.4 (kd8ybj@gmail.com)` in the `USER_AGENT`
+   `ZeppWeather7d/1.6.0 (kd8ybj@gmail.com)` in the `USER_AGENT`
    constant. NWS uses it to contact you if your traffic causes a problem.
    Requests without this header get HTTP 403. Change the address if the contact
    changes.
@@ -165,6 +194,11 @@ a lightning bolt. It writes three files:
 | `store/icon-240.png` | 240x240 | App store listing. The area outside the circle is transparent. |
 
 Run `node tools/make-icon.mjs` after you change the sizes or the colours.
+
+`npm run widget-preview` redraws `assets/common.r/preview_en-US.png` (480x480)
+and `assets/common.s/preview_en-US.png` (390x450), the preview images of the
+home-screen widget. It uses Chrome, or the program at the path in the
+`CHROME_BIN` variable.
 
 `npm run screens` redraws the eight store screens in `store/screens/` (360x360, transparent outside the screen); run it again after a layout change. The script uses Chrome, or the program at the path in the `CHROME_BIN` variable, and stops with an error if it finds no Chrome.
 
@@ -208,11 +242,14 @@ npm test
 ```
 
 This runs `tools/test.mjs` in Node. It needs no network and no watch. It covers
-the forecast parsing (both providers and the request order), city search, the
-IP approximate position, the unit change, the four languages, the rain line
-text, the age line, the new-alert check, the saved places, the text cut for one
-line, the text page split, and the watch location flow (30-second wait, active
-GPS status, invalid fallback, source line tap refresh and timer stop).
+the forecast parsing (both providers, day and night detail, rain amounts, full
+alert details and the request order), city search, the IP approximate position,
+the unit change and rain amount text, the four languages, the condition
+translations, the rain line text, the age line, the automatic refresh helper,
+the next rain chance, the new-alert check, the saved places, the text cut for
+one line, the text page split and section paging, and the watch location flow
+(30-second wait, active GPS status, invalid fallback, source line tap refresh
+and timer stop).
 
 ## Release
 
@@ -253,19 +290,26 @@ page/days.js           seven day list page
 page/text.js           detailed NWS text forecast, with day labels and pages
 page/hours.js          next 12 hours page
 page/menu.js           places and settings page
+page/alerts.js         all active NWS warnings, full text and instructions
+page/more.js           all weather data page for Large text mode
 page/help.js           source line, status message and location state help page
 page/search.js         city search letter grid and results
+app-service/alerts.js  background warning service and notification
+secondary-widget/index.js  home-screen widget with the saved forecast
 utils/cache.js         storage of the forecast, time stamp, GPS fix, approximate position and places
 utils/location.js      GPS wait, active GPS status, fallback and tap refresh (no imports, tested)
-utils/settings.js      language, units, text size and place mode settings
+utils/background.js    start, stop and permission for the warning service
+utils/conditions.js    condition and severity names in four languages (no imports, tested)
+utils/settings.js      language, units, text size, place mode and warning settings
 utils/i18n.js          screen text in English, German, Spanish and French
-utils/units.js         unit change (°F/°C, mph/km/h)
-utils/format.js        rain line, age line, new-alert check, saved place rule
-utils/layout.js        text split into pages (no imports, used by the test)
+utils/units.js         unit change (°F/°C, mph/km/h) and rain amount text
+utils/format.js        rain line, age line, automatic refresh, next rain, new-alert check, saved place rule
+utils/layout.js        text split into pages and sections (no imports, used by the test)
 utils/text.js          one-line text cut
 tools/check-forecast.mjs  live API check
 tools/test.mjs         offline tests (npm test)
 tools/release.mjs      bump version, test, build, commit, tag, push, GitHub release
 store/icon-240.png     240x240 icon for the app store
 tools/make-icon.mjs    draws the icons
+tools/make-preview.mjs draws the widget preview images
 ```

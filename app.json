@@ -5,14 +5,14 @@
     "appName": "Weather 7d",
     "appType": "app",
     "version": {
-      "code": 17,
-      "name": "1.5.4"
+      "code": 18,
+      "name": "1.6.0"
     },
     "icon": "icon.png",
     "vender": "developer",
     "description": "Seven day forecast from the US National Weather Service, with Open-Meteo as a world-wide fallback: text forecast, next 12 hours, rain nowcast, air quality, saved places, four languages"
   },
-  "permissions": ["data:os.device.info", "device:os.geolocation", "device:os.local_storage"],
+  "permissions": ["data:os.device.info", "device:os.geolocation", "device:os.local_storage", "device:os.bg_service", "device:os.notification"],
   "runtime": {
     "apiVersion": {
       "compatible": "3.0",
@@ -24,10 +24,24 @@
     "common": {
       "module": {
         "page": {
-          "pages": ["page/index", "page/days", "page/text", "page/hours", "page/menu", "page/help", "page/search"]
+          "pages": ["page/index", "page/days", "page/text", "page/hours", "page/menu", "page/help", "page/search", "page/alerts", "page/more"]
         },
         "app-side": {
           "path": "app-side/index"
+        },
+        "app-service": {
+          "services": ["app-service/alerts"]
+        },
+        "secondary-widget": {
+          "widgets": [
+            {
+              "path": "secondary-widget/index",
+              "icon": "icon.png",
+              "preview": "preview.png",
+              "name": "Weather 7d",
+              "runtime": { "type": "js" }
+            }
+          ]
         }
       },
       "platforms": [

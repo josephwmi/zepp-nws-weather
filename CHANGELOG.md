@@ -1,5 +1,53 @@
 # Change log
 
+## 1.6.0
+
+**Added**
+
+- Weather warnings while the app is closed. The new **Warnings** setting asks
+  for the background permission and starts a watch service. The service asks the
+  phone for a new forecast every 30 minutes, saves it for the app and the
+  widget, and shows a notification for each new NWS warning. The notification
+  opens the main page; the warning details are on the warnings page.
+- Warnings page. Tap the warning line on the main page to see all active NWS
+  warnings with severity, start and end time, area, full text and instructions.
+  Long text uses pages with **Next**.
+- **Use approximate position** action on the source line while the app searches
+  for GPS. Tap it to skip a long indoor GPS wait and use the phone approximate
+  position at once. A later GPS fix still replaces it.
+- Weather condition names in German, Spanish and French. The main page, week
+  list, text fallback, data page and widget use the selected language.
+- **More** page in Large text mode. It shows every weather value that the large
+  main page hides: feel temperature, humidity, dew point, sunrise, sunset, UV
+  index, air quality, rain line and expected rain amount.
+- Home-screen widget (`secondary-widget`). Swipe left from the watchface to see
+  the place, current temperature, condition, high and low, today's rain chance
+  and amount, the next rain chance, and the source time. Tap to open the app.
+- Expected rain amount on week rows, hour rows, the More page and the widget.
+  The value comes from Open-Meteo for both providers and shows in millimetres
+  with °C or inches with °F.
+- NWS night forecast on the text page. Each day shows the daytime text and the
+  separate night text with labels, when NWS gives both.
+
+**Fixed**
+
+- The source line stays on one line in Large text mode on round and square
+  screens. A long status or text mark uses a smaller text size instead of
+  clipping at the edge. While a new forecast loads, the line shows only the
+  source and `Updating`.
+
+**Changed**
+
+- The version number is 1.6.0, code 18.
+
+
+- An old forecast refreshes by itself while the app stays open, and on resume.
+  A failed automatic try waits 5 minutes before the next try.
+- Week rows and hour rows show the rain chance and amount together.
+- The main page warning line shows a count when more than one warning is active.
+- Offline tests cover the new parsing, translations, rain amounts, alert
+  details, automatic refresh helper, rain-chance helper and section paging.
+
 ## 1.5.4
 
 **Added**

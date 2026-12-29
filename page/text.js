@@ -4,9 +4,10 @@ import { back } from '@zos/router'
 import { loadForecast } from '../utils/cache'
 import { t, monthName, weekdayName } from '../utils/i18n'
 import { loadSettings } from '../utils/settings'
-import { paginate } from '../utils/layout'
+import { paginate, paginateSections } from '../utils/layout'
 import { splitDayText } from '../utils/text'
 import { fixtureDay } from '../utils/fixture'
+import { conditionText } from '../utils/conditions'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -66,7 +67,8 @@ Page({
 
     const day = this.state.day
     const detail = day && day.detail ? day.detail : ''
-    const body = detail || fallbackOf(day, say)
+    const nightDetail = day && day.nightDetail ? day.nightDetail : ''
+    const body = detail || nightDetail || fallbackOf(day, say, lang)
     const title = day ? titleOf(day, lang) : say('textDayTitle')
     const titleBox = {
       x: margin,
@@ -95,7 +97,7 @@ Page({
       text_size: Math.round(width * 0.0375),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
-      text: detail ? say('textTitle') : say('textNone'),
+      text: detail || nightDetail ? say('textTitle') : say('textNone'),
     })
 
     const box = { x: margin, y: Math.round(height * 0.208), w: contentW, h: Math.round(height * 0.6) }
@@ -104,13 +106,13 @@ Page({
       return layout && layout.height ? layout.height : 0
     }
 
-    // A multi-day NWS text starts each day on a new line. The day name is
-    // drawn twice, one pixel apart, so it looks bold.
-    const sections = detail ? splitDayText(detail) : []
+    // A multi-day NWS text starts each day on a new line. The day and night
+    // texts of the chosen day have a label each. Labels look bold.
+    const sections = daySections(detail, nightDetail, say)
     if (sections.length) {
       const size = Math.round(width * (this.settings.big ? 0.043 : 0.0375))
       const lineHeight = Math.max(1, heightOf(size, 'X'))
-      const pages = sectionPages(sections, box.h, size, heightOf, lineHeight)
+      const pages = paginateSections(sections, box.h, (text) => heightOf(size, text), lineHeight)
       let page = 0
       let bodyWidgets = []
       let nextButton = null
@@ -135,8 +137,8 @@ Page({
             text: block.text,
           }
           if (block.type === 'label') {
-            bodyWidgets.push(createWidget(widget.TEXT, style))
-            bodyWidgets.push(createWidget(widget.TEXT, { ...style, x: box.x + 1 }))
+            bodyWidgets.push(createWidget(widget.TEXT, { ...style, text_style: text_style.WRAP }))
+            bodyWidgets.push(createWidget(widget.TEXT, { ...style, x: box.x + 1, text_style: text_style.WRAP }))
           } else {
             bodyWidgets.push(createWidget(widget.TEXT, { ...style, text_style: text_style.WRAP }))
           }
@@ -264,38 +266,19 @@ Page({
   },
 })
 
-// Put each day label and its text into pages that fit the body box.
-function sectionPages(sections, boxH, size, heightOf, lineHeight) {
-  const pages = []
-  let page = { blocks: [], used: 0 }
-  const startPage = () => {
-    if (page.blocks.length) pages.push(page)
-    page = { blocks: [], used: 0 }
+// The daytime and night texts of one day. A text with its own day labels
+// (for example "Tonight: ... Wednesday: ...") keeps those labels.
+function daySections(detail, nightDetail, say) {
+  const sections = []
+  const add = (text, labelKey) => {
+    if (!text) return
+    const parsed = splitDayText(text)
+    if (parsed.length) sections.push(...parsed)
+    else sections.push({ label: say(labelKey), text })
   }
-  for (const section of sections) {
-    if (page.used + lineHeight * 2 > boxH) startPage()
-    if (section.label) {
-      page.blocks.push({ type: 'label', text: section.label, y: page.used, height: lineHeight })
-      page.used += lineHeight
-    }
-    let rest = section.text
-    while (rest) {
-      const remaining = boxH - page.used
-      if (remaining < lineHeight) {
-        startPage()
-        continue
-      }
-      const chunks = paginate(rest, (text) => heightOf(size, text), remaining)
-      const chunk = chunks[0]
-      const height = Math.max(lineHeight, heightOf(size, chunk))
-      page.blocks.push({ type: 'text', text: chunk, y: page.used, height })
-      page.used += height
-      rest = chunks.slice(1).join(' ')
-      if (rest) startPage()
-    }
-  }
-  if (page.blocks.length) pages.push(page)
-  return pages.length ? pages : [{ blocks: [] }]
+  add(detail, 'dayLabel')
+  add(nightDetail, 'nightLabel')
+  return sections
 }
 
 function titleOf(day, lang) {
@@ -308,7 +291,7 @@ function titleOf(day, lang) {
   return label
 }
 
-function fallbackOf(day, say) {
-  const text = day && day.text ? day.text : ''
+function fallbackOf(day, say, lang) {
+  const text = day && day.text ? conditionText(day.text, lang) : ''
   return text ? say('textFallback', { text }) : say('textFallbackNone')
 }

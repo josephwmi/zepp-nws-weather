@@ -1,5 +1,5 @@
-import { localStorage } from '@zos/storage'
 import { addPlace } from './format'
+import { getStore } from './store'
 
 const FORECAST_KEY = 'weather.forecast.v1'
 const COORDS_KEY = 'weather.coords.v1'
@@ -74,7 +74,7 @@ export function saveLocationInfo(info) {
 /** The "Use my GPS" action forgets the saved position, so the GPS fix is used. */
 export function clearCoords() {
   try {
-    localStorage.removeItem(COORDS_KEY)
+    getStore().removeItem(COORDS_KEY)
   } catch (error) {
     // Nothing to clear.
   }
@@ -99,7 +99,7 @@ export function clearPlaces() {
 
 function read(key) {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = getStore().getItem(key)
     if (!raw) return null
     return typeof raw === 'string' ? JSON.parse(raw) : raw
   } catch (error) {
@@ -109,7 +109,7 @@ function read(key) {
 
 function write(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    getStore().setItem(key, JSON.stringify(value))
   } catch (error) {
     // Storage full or unavailable: the fresh copy in memory is still used.
   }

@@ -45,7 +45,7 @@ for (const [label, lat, lon] of places) {
   console.log(`alerts        : ${forecast.alerts.length}`)
   for (const day of forecast.days) {
     console.log(
-      `  ${day.date} ${day.label}  ${String(day.hi === null ? '--' : day.hi).padStart(4)} / ${String(day.lo === null ? '--' : day.lo).padStart(4)}  ${String(day.pop === null ? '--' : day.pop + '%').padStart(5)}  sun ${day.sunrise || '--'}-${day.sunset || '--'}  uv ${day.uv === null || day.uv === undefined ? '--' : day.uv}  ${day.text}`
+      `  ${day.date} ${day.label}  ${String(day.hi === null ? '--' : day.hi).padStart(4)} / ${String(day.lo === null ? '--' : day.lo).padStart(4)}  ${String(day.pop === null ? '--' : day.pop + '%').padStart(5)}  rain ${day.rain === null || day.rain === undefined ? '--' : day.rain + ' mm'}  sun ${day.sunrise || '--'}-${day.sunset || '--'}  uv ${day.uv === null || day.uv === undefined ? '--' : day.uv}  ${day.text}`
     )
   }
 
@@ -53,6 +53,12 @@ for (const [label, lat, lon] of places) {
   console.log(`detail text   : ${withDetail} of ${forecast.days.length} days`)
   const sample = forecast.days.find((day) => day.detail)
   if (sample) console.log(`  e.g. ${sample.label}: ${sample.detail.slice(0, 100)}`)
+  const withNight = forecast.days.filter((day) => day.nightDetail).length
+  console.log(`night text    : ${withNight} of ${forecast.days.length} days`)
+  const nightSample = forecast.days.find((day) => day.nightDetail)
+  if (nightSample) console.log(`  e.g. ${nightSample.label} night: ${nightSample.nightDetail.slice(0, 100)}`)
+  console.log(`first hour    : ${forecast.hours && forecast.hours[0] ? JSON.stringify(forecast.hours[0]) : 'none'}`)
+  console.log(`alerts detail : ${forecast.alerts.map((alert) => `${alert.event} [${alert.description ? alert.description.length + ' chars' : 'no text'}]`).join(', ') || 'none'}`)
 
   if (forecast.days.length !== 7) {
     console.error(`FAIL: expected 7 days, got ${forecast.days.length}`)
@@ -73,6 +79,14 @@ for (const [label, lat, lon] of places) {
   }
   if (forecast.source === 'nws' && withDetail === 0) {
     console.error('FAIL: NWS gave no detailed text forecast')
+    failed = true
+  }
+  if (forecast.source === 'nws' && withNight === 0) {
+    console.error('FAIL: NWS gave no night text forecast')
+    failed = true
+  }
+  if (!forecast.days.some((day) => day.rain !== null && day.rain !== undefined)) {
+    console.error('FAIL: no expected rain amount for the days')
     failed = true
   }
   if (!Array.isArray(forecast.hours) || forecast.hours.length < 6) {

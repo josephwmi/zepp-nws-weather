@@ -7,6 +7,7 @@ import { t, LANG_NAMES, LANGS } from '../utils/i18n'
 import { UNITS } from '../utils/units'
 import { loadSettings, saveSettings } from '../utils/settings'
 import { placeAddStatus } from '../utils/format'
+import { enableAlerts, stopAlerts } from '../utils/background'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -17,7 +18,7 @@ const COLORS = {
   row: 0x18213a,
 }
 
-const NOTICE_KEYS = ['placeSaved', 'placeExists', 'placesFull']
+const NOTICE_KEYS = ['placeSaved', 'placeExists', 'placesFull', 'alertsOn', 'alertsFailed']
 
 // Places and settings. A tap on the place name on the main page opens this page.
 // Each setting is one row: a tap shows the next value.
@@ -62,7 +63,7 @@ Page({
       y: px(62) + top,
       w: px(400),
       h: px(24),
-      color: this.notice === 'placeSaved' ? COLORS.accent : COLORS.warn,
+      color: this.notice === 'placeSaved' || this.notice === 'alertsOn' ? COLORS.accent : COLORS.warn,
       text_size: px(19),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
@@ -85,6 +86,7 @@ Page({
     rows.push({ kind: 'lang', label: `${say('language')}: ${LANG_NAMES[lang] || lang}` })
     rows.push({ kind: 'units', label: `${say('unitsLabel')}: ${unitName(say, settings.units)}` })
     rows.push({ kind: 'size', label: `${say('textSize')}: ${settings.big ? say('sizeLarge') : say('sizeNormal')}` })
+    rows.push({ kind: 'alerts', label: `${say('alertsSetting')}: ${settings.alerts ? say('valueOn') : say('valueOff')}` })
     rows.push({ kind: 'help', label: say('help') })
 
     createWidget(widget.SCROLL_LIST, {
@@ -167,9 +169,27 @@ Page({
       replace({ url: 'page/menu' })
       return
     }
+    if (row.kind === 'alerts') {
+      this.tapAlerts()
+      return
+    }
     if (row.kind === 'help') {
       push({ url: 'page/help' })
     }
+  },
+
+  tapAlerts() {
+    if (this.settings.alerts) {
+      saveSettings({ alerts: false })
+      stopAlerts()
+      replace({ url: 'page/menu' })
+      return
+    }
+    saveSettings({ alerts: true })
+    enableAlerts((ok) => {
+      if (!ok) saveSettings({ alerts: false })
+      replace({ url: 'page/menu', params: JSON.stringify({ notice: ok ? 'alertsOn' : 'alertsFailed' }) })
+    })
   },
 })
 

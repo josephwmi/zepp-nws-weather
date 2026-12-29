@@ -7,6 +7,7 @@ import { shortForecast } from '../utils/text'
 import { t, weekdayName } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
+import { conditionText } from '../utils/conditions'
 
 // A row has 202 px for the condition. 19 characters at 18 px keeps
 // "Snow Showers Likely" whole. The large text rows use 20 px and 18 characters.
@@ -26,7 +27,7 @@ const ROW_NORMAL = {
   height: 94,
   day: { y: 6, h: 30, s: 25 },
   highLow: { y: 8, h: 28, s: 23 },
-  rain: { y: 12, h: 22, s: 19 },
+  rain: { y: 12, h: 22, s: 18 },
   text: { y: 38, h: 22, s: 18 },
   wind: { y: 38, h: 22, s: 18 },
   sun: { y: 62, h: 26, s: 21 },
@@ -36,7 +37,7 @@ const ROW_BIG = {
   height: 104,
   day: { y: 6, h: 32, s: 28 },
   highLow: { y: 10, h: 30, s: 26 },
-  rain: { y: 14, h: 24, s: 21 },
+  rain: { y: 14, h: 24, s: 20 },
   text: { y: 42, h: 24, s: 20 },
   wind: { y: 42, h: 24, s: 20 },
   sun: { y: 72, h: 28, s: 24 },
@@ -76,14 +77,22 @@ Page({
       return
     }
 
-    const rows = days.map((day) => ({
-      day: weekdayName(day.date, lang) || day.label || '',
-      highLow: `${degreeOf(u.tempOf(day.hi))} / ${degreeOf(u.tempOf(day.lo))}`,
-      text: shortForecast(day.text, big ? ROW_TEXT_MAX_BIG : ROW_TEXT_MAX),
-      rain: day.pop === null || day.pop === undefined ? '' : say('rainPct', { v: day.pop }),
-      wind: u.speedOf(day.windSpeed) === null ? '' : `${day.windDir ? day.windDir + ' ' : ''}${u.speedOf(day.windSpeed)} ${u.wind}`,
-      sun: sunOf(day, say),
-    }))
+    const rows = days.map((day) => {
+      const amount = u.rainText(day.rain)
+      const parts = []
+      if (day.pop !== null && day.pop !== undefined) {
+        parts.push(amount ? say('rainPctShort', { v: day.pop }) : say('rainPct', { v: day.pop }))
+      }
+      if (amount) parts.push(amount)
+      return {
+        day: weekdayName(day.date, lang) || day.label || '',
+        highLow: `${degreeOf(u.tempOf(day.hi))} / ${degreeOf(u.tempOf(day.lo))}`,
+        text: shortForecast(conditionText(day.text, lang), big ? ROW_TEXT_MAX_BIG : ROW_TEXT_MAX),
+        rain: parts.join(' · '),
+        wind: u.speedOf(day.windSpeed) === null ? '' : `${day.windDir ? day.windDir + ' ' : ''}${u.speedOf(day.windSpeed)} ${u.wind}`,
+        sun: sunOf(day, say),
+      }
+    })
 
     createWidget(widget.SCROLL_LIST, {
       x: px(50),
@@ -98,9 +107,9 @@ Page({
           item_bg_color: COLORS.row,
           item_bg_radius: px(24),
           text_view: [
-            { x: px(20), y: px(R.day.y), w: px(88), h: px(R.day.h), color: COLORS.white, text_size: px(R.day.s), key: 'day' },
-            { x: px(112), y: px(R.highLow.y), w: px(126), h: px(R.highLow.h), color: COLORS.accent, text_size: px(R.highLow.s), key: 'highLow' },
-            { x: px(240), y: px(R.rain.y), w: px(120), h: px(R.rain.h), color: COLORS.grey, text_size: px(R.rain.s), key: 'rain' },
+            { x: px(20), y: px(R.day.y), w: px(80), h: px(R.day.h), color: COLORS.white, text_size: px(R.day.s), key: 'day' },
+            { x: px(104), y: px(R.highLow.y), w: px(126), h: px(R.highLow.h), color: COLORS.accent, text_size: px(R.highLow.s), key: 'highLow' },
+            { x: px(230), y: px(R.rain.y), w: px(130), h: px(R.rain.h), color: COLORS.grey, text_size: px(R.rain.s), key: 'rain' },
             { x: px(20), y: px(R.text.y), w: px(202), h: px(R.text.h), color: COLORS.grey, text_size: px(R.text.s), key: 'text' },
             { x: px(226), y: px(R.wind.y), w: px(136), h: px(R.wind.h), color: COLORS.grey, text_size: px(R.wind.s), key: 'wind' },
             { x: px(20), y: px(R.sun.y), w: px(342), h: px(R.sun.h), color: COLORS.accent, text_size: px(R.sun.s), key: 'sun' },

@@ -22,6 +22,7 @@ const layout = await load('utils/layout.js')
 const textUtil = await load('utils/text.js')
 const fixture = await load('utils/fixture.js')
 const location = await load('utils/location.js')
+const conditions = await load('utils/conditions.js')
 
 const say = (key, vars) => i18n.t('en', key, vars)
 
@@ -49,6 +50,7 @@ function nwsFixture() {
       windSpeed: '5 mph',
       windDirection: 'NW',
       probabilityOfPrecipitation: { value: 10 },
+      detailedForecast: `Clear, with a low around ${30 + day}.`,
     })
   }
   const hourlyPeriods = []
@@ -69,7 +71,24 @@ function nwsFixture() {
     point: { properties: { forecast: 'https://api.weather.gov/gridpoints/TOP/1,1/forecast', forecastHourly: 'https://api.weather.gov/gridpoints/TOP/1,1/hourly', relativeLocation: { properties: { city: 'Topeka', state: 'KS' } } } },
     forecast: { properties: { periods } },
     hourly: { properties: { periods: hourlyPeriods } },
-    alerts: { features: [{ properties: { event: 'Wind Advisory', severity: 'Minor' } }] },
+    alerts: {
+      features: [
+        {
+          properties: {
+            event: 'Wind Advisory',
+            severity: 'Minor',
+            headline: 'Wind Advisory until 6 PM',
+            description: 'North wind 25 mph.',
+            instruction: 'Secure loose objects.',
+            areaDesc: 'Topeka',
+            expires: '2026-12-15T18:00:00-06:00',
+            sent: '2026-12-15T10:00:00-06:00',
+            onset: '2026-12-15T11:00:00-06:00',
+            senderName: 'NWS Topeka KS',
+          },
+        },
+      ],
+    },
     lat: 39.0473,
     lon: -95.6752,
   }
@@ -79,11 +98,13 @@ function openMeteoFixture() {
   const times = []
   const temps = []
   const pops = []
+  const rain = []
   for (let hour = 0; hour < 48; hour += 1) {
     const day = hour < 24 ? '15' : '16'
     times.push(`2026-12-${day}T${String(hour % 24).padStart(2, '0')}:00`)
     temps.push(8 + (hour % 24) / 2)
     pops.push(hour % 24 < 6 ? 5 : 40)
+    rain.push(hour % 24 === 14 ? 0.5 : 0)
   }
   const dates = []
   for (let day = 0; day < 7; day += 1) dates.push(`2026-12-${String(15 + day).padStart(2, '0')}`)
@@ -100,9 +121,8 @@ function openMeteoFixture() {
       wind_direction_10m: 225,
       weather_code: 3,
       is_day: 1,
-      precipitation: 0,
     },
-    hourly: { time: times, temperature_2m: temps, precipitation_probability: pops },
+    hourly: { time: times, temperature_2m: temps, precipitation_probability: pops, precipitation: rain },
     minutely_15: { precipitation: [0, 0, 0.44, 1.62, 2] },
     daily: {
       time: dates,
@@ -110,6 +130,7 @@ function openMeteoFixture() {
       temperature_2m_max: dates.map(() => 10.2),
       temperature_2m_min: dates.map(() => 4.6),
       precipitation_probability_max: dates.map(() => 40),
+      precipitation_sum: dates.map((_, index) => (index === 0 ? 2.4 : 0)),
       wind_speed_10m_max: dates.map(() => 20),
       sunrise: dates.map(() => '2026-12-15T07:58'),
       sunset: dates.map(() => '2026-12-15T15:54'),
@@ -125,6 +146,11 @@ function openMeteoExtra() {
       sunrise: ['2026-12-15T07:34'],
       sunset: ['2026-12-15T17:01'],
       uv_index_max: [1.9],
+      precipitation_sum: [1.5],
+    },
+    hourly: {
+      time: ['2026-12-15T06:00', '2026-12-15T07:00'],
+      precipitation: [0.2, 0.4],
     },
     minutely_15: { precipitation: [0, 0, 0.3, 1.1] },
   }
@@ -132,13 +158,17 @@ function openMeteoExtra() {
 
 // ------------------------------------------------------------ forecast.js
 
-test('normalizeNws: days, detail, hours, dew point', () => {
+test('normalizeNws: days, day and night detail, hours, dew point, alerts', () => {
   const data = forecast.normalizeNws(nwsFixture())
   assert.equal(data.source, 'nws')
   assert.equal(data.unit.temp, 'F')
   assert.equal(data.locationLabel, 'Topeka, KS')
   assert.equal(data.days.length, 7)
   assert.equal(data.days[0].detail, 'Sunny, with a high near 50.')
+  assert.equal(data.days[0].nightDetail, 'Clear, with a low around 30.')
+  assert.equal(data.days[1].detail, 'Sunny, with a high near 51.')
+  assert.equal(data.days[1].nightDetail, 'Clear, with a low around 31.')
+  assert.equal(data.days[0].rain, null)
   assert.equal(data.days[0].hi, 50)
   assert.equal(data.days[0].lo, 30)
   assert.equal(data.days[0].pop, 20)
@@ -150,7 +180,19 @@ test('normalizeNws: days, detail, hours, dew point', () => {
   assert.equal(data.hours[11].time, '17:00')
   assert.equal(data.nowcast, null)
   assert.equal(data.aqi, null)
-  assert.deepEqual(data.alerts, [{ event: 'Wind Advisory', severity: 'Minor' }])
+  assert.deepEqual(data.alerts, [
+    {
+      event: 'Wind Advisory',
+      severity: 'Minor',
+      headline: 'Wind Advisory until 6 PM',
+      description: 'North wind 25 mph.',
+      instruction: 'Secure loose objects.',
+      area: 'Topeka',
+      expires: '2026-12-15T18:00:00-06:00',
+      sent: '2026-12-15T10:00:00-06:00',
+      onset: '2026-12-15T11:00:00-06:00',
+    },
+  ])
 })
 
 test('normalizeOpenMeteo: days, hours from the current hour, nowcast, dew point', () => {
@@ -160,8 +202,10 @@ test('normalizeOpenMeteo: days, hours from the current hour, nowcast, dew point'
   assert.equal(data.locationLabel, '51.51, -0.13')
   assert.equal(data.days.length, 7)
   assert.equal(data.days[0].detail, '')
+  assert.equal(data.days[0].nightDetail, '')
   assert.equal(data.days[0].hi, 10)
   assert.equal(data.days[0].lo, 5)
+  assert.equal(data.days[0].rain, 2.4)
   assert.equal(data.now.temp, 9)
   assert.equal(data.now.feels, 7)
   assert.equal(data.now.dewPoint, 5)
@@ -169,6 +213,8 @@ test('normalizeOpenMeteo: days, hours from the current hour, nowcast, dew point'
   assert.equal(data.hours.length, 12)
   assert.equal(data.hours[0].time, '14:00', 'starts at the current hour')
   assert.equal(data.hours[0].pop, 40)
+  assert.equal(data.hours[0].rain, 0.5)
+  assert.equal(data.hours[1].rain, 0)
   assert.equal(data.hours[11].time, '01:00', 'goes over midnight')
   assert.deepEqual(data.nowcast, [0, 0, 0.4, 1.6])
 })
@@ -177,6 +223,7 @@ test('nowcastFrom and normalizeAqi give null for missing data', () => {
   assert.equal(forecast.nowcastFrom({}), null)
   assert.equal(forecast.nowcastFrom({ minutely_15: { precipitation: [] } }), null)
   assert.deepEqual(forecast.nowcastFrom({ minutely_15: { precipitation: [0.04, 0, 0.5, 3] } }), [0, 0, 0.5, 3])
+  assert.deepEqual(forecast.nowcastFrom({ minutely_15: { precipitation: [-1, '0.26', ' ', 'bad'] } }), [0, 0.3, 0, 0])
   assert.equal(forecast.normalizeAqi({}), null)
   assert.equal(forecast.normalizeAqi({ current: { us_aqi: null } }), null)
   assert.equal(forecast.normalizeAqi({ current: { us_aqi: 41.6 } }), 42)
@@ -201,6 +248,9 @@ test('fetchForecast (NWS): adds sun values, nowcast and air quality', async () =
   assert.equal(data.days[0].sunrise, '07:34')
   assert.equal(data.days[0].sunset, '17:01')
   assert.equal(data.days[0].uv, 2)
+  assert.equal(data.days[0].rain, 1.5, 'rain amount comes from Open-Meteo')
+  assert.equal(data.hours[0].rain, 0.2, 'hour rain amount matches the start time')
+  assert.equal(data.hours[1].rain, 0.4)
   assert.deepEqual(data.nowcast, [0, 0, 0.3, 1.1])
   assert.equal(data.aqi, 42)
   assert.equal(calls.length, 6)
@@ -343,6 +393,24 @@ test('displayUnits: °C to °F and km/h to mph', () => {
   assert.equal(units.displayUnits(null, 'auto').temp, 'F')
 })
 
+test('displayUnits: rain amount in millimetres with °C and inches with °F', () => {
+  const c = units.displayUnits({ unit: { temp: 'C', wind: 'km/h' } }, 'auto')
+  assert.equal(c.rain, 'mm')
+  assert.equal(c.rainText(0.3), '0.3mm')
+  assert.equal(c.rainText(3.24), '3.2mm')
+  assert.equal(c.rainText(12.6), '13mm')
+  assert.equal(c.rainText(0.05), '<0.1mm')
+  assert.equal(c.rainText(0), '')
+  assert.equal(c.rainText(null), '')
+  const f = units.displayUnits({ unit: { temp: 'F', wind: 'mph' } }, 'auto')
+  assert.equal(f.rain, 'in')
+  assert.equal(f.rainText(25.4), '1in')
+  assert.equal(f.rainText(50.8), '2in')
+  assert.equal(f.rainText(30.5), '1.2in')
+  assert.equal(f.rainText(2.54), '0.10in')
+  assert.equal(f.rainText(0.1), '<0.01in')
+})
+
 // ----------------------------------------------------------------- i18n.js
 
 test('i18n: all languages have the same keys', () => {
@@ -361,6 +429,25 @@ test('i18n: lookup, fallback and variables', () => {
   assert.equal(i18n.t('de', 'noSuchKey'), 'noSuchKey')
   assert.equal(i18n.t('en', 'ageMin', { n: 5 }), '5 min')
   assert.equal(i18n.t('de', 'aqi', { v: 42 }), 'AQI 42')
+})
+
+test('conditionText and severityText: four languages and English fallback', () => {
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'en'), 'Mostly Cloudy')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'de'), 'Überwiegend bewölkt')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'es'), 'Mayormente nublado')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'fr'), 'Plutôt nuageux')
+  assert.equal(conditions.conditionText('Scattered Snow Showers', 'es'), 'Chubascos de nieve dispersos')
+  assert.equal(conditions.conditionText('Chance Rain Showers Then Mostly Cloudy', 'de'), 'Vereinzelt Regenschauer dann Überwiegend bewölkt')
+  assert.equal(conditions.conditionText('Chance Rain Showers Then Mostly Cloudy', 'fr'), "Risque d'averses puis Plutôt nuageux")
+  assert.equal(conditions.conditionText('Partly Sunny then Slight Chance Light Rain', 'de'), 'Teilweise sonnig dann Geringes Risiko für leichten Regen')
+  assert.equal(conditions.conditionText('Rain And Snow Showers', 'de'), 'Regen- und Schneeschauer')
+  assert.equal(conditions.conditionText('  Sunny   Skies ', 'de'), 'Sonnig skies')
+  assert.equal(conditions.conditionText('', 'de'), '')
+  assert.equal(conditions.severityText('Severe', 'de'), 'Schwer')
+  assert.equal(conditions.severityText('Minor', 'es'), 'Leve')
+  assert.equal(conditions.severityText('Moderate', 'fr'), 'Modérée')
+  assert.equal(conditions.severityText('Severe', 'en'), 'Severe')
+  assert.equal(conditions.severityText('Other', 'de'), 'Other')
 })
 
 test('i18n: localized weekday and month names', () => {
@@ -399,6 +486,32 @@ test('ageText: nothing while fresh, minutes, then hours', () => {
   assert.equal(format.ageText(now - 120 * 60000, now, fresh, say), '2 h')
   assert.equal(format.ageText(now - 24 * 3600000, now, fresh, say), '24 h')
   assert.equal(format.ageText(0, now, fresh, say), '')
+})
+
+test('needsAutoRefresh: old forecast, retry wait after a failed try', () => {
+  const now = 1000000000
+  const fresh = 30 * 60 * 1000
+  const retry = 5 * 60 * 1000
+  assert.equal(format.needsAutoRefresh(null, now, fresh, 0, retry), false)
+  assert.equal(format.needsAutoRefresh({ savedAt: now - 10 * 60000 }, now, fresh, 0, retry), false)
+  assert.equal(format.needsAutoRefresh({ savedAt: now - fresh }, now, fresh, 0, retry), false)
+  assert.equal(format.needsAutoRefresh({ savedAt: now - fresh - 1 }, now, fresh, 0, retry), true)
+  assert.equal(format.needsAutoRefresh({ savedAt: now - fresh - 1 }, now, fresh, now - 60000, retry), false)
+  assert.equal(format.needsAutoRefresh({ savedAt: now - fresh - 1 }, now, fresh, now - retry, retry), true)
+})
+
+test('nextRainChance: highest chance among the hours, or null', () => {
+  assert.equal(format.nextRainChance(null), null)
+  assert.equal(format.nextRainChance([]), null)
+  assert.equal(format.nextRainChance([{ pop: 0, time: '12:00' }, { pop: null, time: '13:00' }]), null)
+  assert.deepEqual(
+    format.nextRainChance([
+      { pop: 10, time: '13:00' },
+      { pop: 65, time: '15:00' },
+      { pop: 60, time: '16:00' },
+    ]),
+    { chance: 65, time: '15:00' },
+  )
 })
 
 test('newAlertEvents: only events that were not there before', () => {
@@ -460,6 +573,43 @@ test('paginate: a word taller than the box still goes on its own page', () => {
   const measure = (text) => (text.length > 5 ? 100 : 10)
   const pages = layout.paginate('tiny enormouslylongword', measure, 50)
   assert.deepEqual(pages, ['tiny', 'enormouslylongword'])
+})
+
+test('paginateSections: keeps labels and every word across pages', () => {
+  const sections = [
+    { label: 'Day', text: 'one two three four five six seven eight' },
+    { label: 'Night', text: 'nine ten eleven twelve' },
+  ]
+  const measure = (text) => Math.ceil((text.length || 1) / 12) * 10
+  const pages = layout.paginateSections(sections, 60, measure, 10)
+  assert.ok(pages.length > 1)
+  const labels = []
+  const words = []
+  for (const page of pages) {
+    for (const block of page.blocks) {
+      if (block.type === 'label') labels.push(block.text)
+      else words.push(block.text)
+      assert.ok(block.y + block.height <= 60, `block fits: ${block.text}`)
+    }
+  }
+  assert.deepEqual(labels, ['Day', 'Night'])
+  assert.equal(words.join(' '), 'one two three four five six seven eight nine ten eleven twelve')
+})
+
+test('paginateSections: a wrapped label takes its full height', () => {
+  const measure = (text) => Math.ceil((text.length || 1) / 10) * 10
+  const pages = layout.paginateSections(
+    [{ label: 'Long warning label here', text: 'one two three four five six seven eight' }],
+    60,
+    measure,
+    10,
+  )
+  for (const page of pages) {
+    for (const block of page.blocks) {
+      assert.ok(block.y + block.height <= 60, `block fits: ${block.text}`)
+    }
+  }
+  assert.equal(pages[0].blocks[0].height, 30)
 })
 
 // --------------------------------------------------------- utils/location.js

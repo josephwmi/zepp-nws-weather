@@ -30,7 +30,35 @@ export function displayUnits(forecast, setting) {
     : fromMph
       ? (value) => convert(value, (n) => n * 1.609344)
       : (value) => convert(value, (n) => n / 1.609344)
-  return { temp: wantC ? 'C' : 'F', wind: wantKmh ? 'km/h' : 'mph', tempOf: temp, speedOf: speed }
+  // Rain amounts come from Open-Meteo in millimetres. Show inches together
+  // with °F, and millimetres together with °C.
+  const imperial = !wantC
+  return {
+    temp: wantC ? 'C' : 'F',
+    wind: wantKmh ? 'km/h' : 'mph',
+    rain: imperial ? 'in' : 'mm',
+    tempOf: temp,
+    speedOf: speed,
+    rainText: (value) => rainTextOf(value, imperial),
+  }
+}
+
+function rainTextOf(value, imperial) {
+  if (value === null || value === undefined || value === '') return ''
+  const mm = Number(value)
+  if (!isFinite(mm) || mm <= 0) return ''
+  if (imperial) {
+    const inch = mm / 25.4
+    if (inch < 0.01) return '<0.01in'
+    if (inch >= 1) {
+      const rounded = Math.round(inch * 10) / 10
+      return `${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}in`
+    }
+    return `${(Math.round(inch * 100) / 100).toFixed(2)}in`
+  }
+  if (mm < 0.1) return '<0.1mm'
+  const rounded = mm >= 10 ? Math.round(mm) : Math.round(mm * 10) / 10
+  return `${rounded}mm`
 }
 
 function round(value) {

@@ -1,4 +1,4 @@
-import { localStorage } from '@zos/storage'
+import { getStore } from './store'
 
 const KEY = 'weather.settings.v1'
 
@@ -6,7 +6,8 @@ const KEY = 'weather.settings.v1'
 // units: 'auto' (provider units) | 'f' | 'c'
 // big: larger text on the main page, the week list and the text page
 // place: 'gps' follows the watch position, 'pinned' uses the saved place
-export const DEFAULT_SETTINGS = { lang: 'en', units: 'auto', big: false, place: 'gps' }
+// alerts: background warnings while the app is closed
+export const DEFAULT_SETTINGS = { lang: 'en', units: 'auto', big: false, place: 'gps', alerts: false }
 
 export function loadSettings() {
   const saved = read(KEY)
@@ -14,7 +15,7 @@ export function loadSettings() {
   const lang = ['en', 'de', 'es', 'fr'].indexOf(value.lang) >= 0 ? value.lang : DEFAULT_SETTINGS.lang
   const units = ['auto', 'f', 'c'].indexOf(value.units) >= 0 ? value.units : DEFAULT_SETTINGS.units
   const place = value.place === 'pinned' ? 'pinned' : 'gps'
-  return { lang, units, big: value.big === true, place }
+  return { lang, units, big: value.big === true, place, alerts: value.alerts === true }
 }
 
 /** Save a part of the settings and return the full, saved set. */
@@ -26,7 +27,7 @@ export function saveSettings(patch) {
 
 function read(key) {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = getStore().getItem(key)
     if (!raw) return null
     return typeof raw === 'string' ? JSON.parse(raw) : raw
   } catch (error) {
@@ -36,7 +37,7 @@ function read(key) {
 
 function write(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    getStore().setItem(key, JSON.stringify(value))
   } catch (error) {
     // Storage full or unavailable: the copy in memory is still used.
   }

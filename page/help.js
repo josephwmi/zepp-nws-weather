@@ -74,6 +74,7 @@ Page({
           say('helpDiag', { gps: diagGps, perm: diagPerm }),
           `${say('noData')}: ${say('helpNoData')}`,
           `${say('updating').trim()}: ${say('helpUpdating')}`,
+          `${say('alertsSetting')}: ${say('helpAlerts')}`,
         ].join('\n'),
       },
     ]

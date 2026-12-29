@@ -1,4 +1,4 @@
-import { createWidget, widget, prop, align, text_style } from '@zos/ui'
+import { createWidget, widget, prop, align, text_style, getTextLayout } from '@zos/ui'
 import { px } from '@zos/utils'
 import { getDeviceInfo } from '@zos/device'
 import { push } from '@zos/router'
@@ -21,7 +21,9 @@ import { shortForecast } from '../utils/text'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
-import { ageText, newAlertEvents, nowcastText } from '../utils/format'
+import { ageText, needsAutoRefresh, newAlertEvents, nowcastText } from '../utils/format'
+import { conditionText } from '../utils/conditions'
+import { ensureAlerts } from '../utils/background'
 
 const COLORS = {
   bg: 0x0b1020,
@@ -38,10 +40,16 @@ const COLORS = {
 // keeps fewer characters.
 const MAIN_TEXT_MAX = 22
 const BIG_TEXT_MAX = 17
+// The smallest source line size. Long status text shrinks to fit one line.
+const SOURCE_MIN_SIZE = 14
 
 const LOCATION_PERMISSION = 'device:os.geolocation'
 // Wait this long for the permission answer before the approximate fallback.
 const PERMISSION_WAIT_MS = 30000
+// Check once a minute while the page stays open whether the forecast is old.
+const AUTO_CHECK_MS = 60 * 1000
+// After a failed automatic refresh, wait before the next try.
+const AUTO_RETRY_MS = 5 * 60 * 1000
 
 const BOX = {
   x: px(70),
@@ -101,6 +109,8 @@ Page(
       this.permissionTimer = null
       this.permission = '--'
       this.gpsState = '--'
+      this.lastAutoTry = 0
+      this.autoTimer = null
       this.destroyed = false
     },
 
@@ -139,6 +149,7 @@ Page(
         color: COLORS.warn,
         text_style: text_style.WRAP,
         text: '',
+        click_up: () => this.openAlerts(),
       })
       ui.rain = L.rain
         ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain, top), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
@@ -150,32 +161,104 @@ Page(
         text_size: px(L.source.s),
         color: COLORS.grey,
         text: '',
-        click_up: () => this.loadWeather(true),
+        click_up: () => this.sourceTap(),
       })
 
-      createWidget(widget.BUTTON, {
-        x: px(120),
-        y: px(L.button.y) + top,
-        w: px(240),
-        h: px(L.button.h),
-        radius: px(L.button.h / 2),
-        normal_color: COLORS.button,
-        press_color: COLORS.buttonPress,
-        color: COLORS.white,
-        text_size: px(L.button.s),
-        text: t(this.settings.lang, 'days7'),
-        click_func: () => push({ url: 'page/days' }),
-        longpress_func: () => this.loadWeather(true),
-      })
+      if (this.settings.big) {
+        createWidget(widget.BUTTON, {
+          x: px(100),
+          y: px(L.button.y) + top,
+          w: px(135),
+          h: px(L.button.h),
+          radius: px(L.button.h / 2),
+          normal_color: COLORS.button,
+          press_color: COLORS.buttonPress,
+          color: COLORS.white,
+          text_size: px(L.button.s),
+          text: t(this.settings.lang, 'moreTitle'),
+          click_func: () => push({ url: 'page/more' }),
+        })
+        createWidget(widget.BUTTON, {
+          x: px(245),
+          y: px(L.button.y) + top,
+          w: px(135),
+          h: px(L.button.h),
+          radius: px(L.button.h / 2),
+          normal_color: COLORS.button,
+          press_color: COLORS.buttonPress,
+          color: COLORS.white,
+          text_size: px(L.button.s),
+          text: t(this.settings.lang, 'days7'),
+          click_func: () => push({ url: 'page/days' }),
+          longpress_func: () => this.loadWeather(true),
+        })
+      } else {
+        createWidget(widget.BUTTON, {
+          x: px(120),
+          y: px(L.button.y) + top,
+          w: px(240),
+          h: px(L.button.h),
+          radius: px(L.button.h / 2),
+          normal_color: COLORS.button,
+          press_color: COLORS.buttonPress,
+          color: COLORS.white,
+          text_size: px(L.button.s),
+          text: t(this.settings.lang, 'days7'),
+          click_func: () => push({ url: 'page/days' }),
+          longpress_func: () => this.loadWeather(true),
+        })
+      }
 
       this.render()
       // The week list and the unit setting are ready before the first GPS fix.
       this.startLocation()
       this.loadWeather(false)
+      this.startAutoRefresh()
+      ensureAlerts()
     },
 
     onResume() {
-      if (this.flow) this.flow.refreshApprox()
+      const refreshing = this.flow ? this.flow.refreshApprox() : false
+      if (!refreshing) this.autoRefresh()
+    },
+
+    startAutoRefresh() {
+      if (this.autoTimer) return
+      this.autoTimer = setInterval(() => this.autoRefresh(), AUTO_CHECK_MS)
+    },
+
+    // A forecast that becomes old while the page is open is fetched again.
+    autoRefresh() {
+      if (this.destroyed || this.state.busy) return
+      const forecast = this.state.forecast
+      if (!forecast || !this.state.coords) return
+      const now = Date.now()
+      if (!needsAutoRefresh(forecast, now, FRESH_MS, this.lastAutoTry, AUTO_RETRY_MS)) return
+      this.lastAutoTry = now
+      this.loadWeather(true, true)
+    },
+
+    // A tap on the source line uses the approximate position during a GPS
+    // search, or gets a new forecast at any other time.
+    sourceTap() {
+      if (this.canUseApprox()) {
+        this.useApproxPosition()
+        return
+      }
+      this.loadWeather(true)
+    },
+
+    // The user chose the approximate position while GPS is still searching.
+    useApproxPosition() {
+      if (this.destroyed || this.settings.place === 'pinned') return
+      this.requestApproxLocation(true, true, true)
+    },
+
+    // True while a GPS search runs and no real GPS position is saved.
+    canUseApprox() {
+      if (!this.searching || this.approxBusy || this.settings.place === 'pinned') return false
+      if (this.state.coords && this.state.coords.approx !== true) return false
+      return !this.flow || this.flow.active() || !this.state.coords
     },
 
     // The watch follows the GPS unless the user picked a saved place.
@@ -383,10 +466,12 @@ Page(
     // Returns true when a request starts or a saved answer is used.
     // `reloadOnFail` loads the forecast with the saved position if it fails.
     // `force` skips the saved IP answer, for an explicit refresh.
-    requestApproxLocation(reloadOnFail, force) {
+    // `allowWhileGps` is true when the user chose the approximate position.
+    requestApproxLocation(reloadOnFail, force, allowWhileGps) {
       if (this.destroyed || this.approxBusy || this.settings.place === 'pinned') return false
-      // Never use an approximate position while the GPS sensor is active.
-      if (this.geoStatus() === 'A') return false
+      // Never use an approximate position while the GPS sensor is active,
+      // unless the user chose it with the action on the source line.
+      if (!allowWhileGps && this.geoStatus() === 'A') return false
       const existing = this.state.coords
       // Keep a real GPS fix that is already saved.
       if (existing && existing.approx !== true) return false
@@ -460,6 +545,10 @@ Page(
       push({ url: 'page/hours' })
     },
 
+    openAlerts() {
+      push({ url: 'page/alerts' })
+    },
+
     // A saved forecast under 30 minutes old is used again, unless `force` is set.
     loadWeather(force, keepApprox) {
       if (!force && isFresh(this.state.forecast)) return
@@ -523,14 +612,14 @@ Page(
         setText(ui.sun, '')
         setText(ui.alert, '')
         setText(ui.rain, '')
-        ui.source.setProperty(prop.TEXT, '')
+        this.setSource(this.canUseApprox() ? shortForecast(say('useApprox'), 34) : '')
         return
       }
 
       const u = displayUnits(forecast, this.settings.units)
       const now = forecast.now || {}
       const today = (forecast.days && forecast.days[0]) || {}
-      const busy = this.state.busy ? say('updating') : ''
+      const busy = this.state.busy ? say('updating').trim() : ''
       const condMax = this.settings.big ? BIG_TEXT_MAX : MAIN_TEXT_MAX
 
       const coords = this.state.coords
@@ -538,7 +627,7 @@ Page(
       const place = coords && coords.approx && coords.city ? coords.city : forecast.locationLabel || ''
       ui.loc.setProperty(prop.TEXT, `${approx}${place}`)
       ui.temp.setProperty(prop.TEXT, `${degreeOf(u.tempOf(now.temp))}${u.temp}`)
-      ui.cond.setProperty(prop.TEXT, shortForecast(now.text || today.text || '', condMax))
+      ui.cond.setProperty(prop.TEXT, shortForecast(conditionText(now.text || today.text || '', lang), condMax))
       ui.hilo.setProperty(prop.TEXT, highLow(today, u, say))
       ui.wind.setProperty(prop.TEXT, windOf(now, u, today, say))
       setText(ui.extra, feelsOf(now, u, say))
@@ -550,14 +639,31 @@ Page(
       // The label says whether today's text exists, so the tap is clear. When the
       // forecast is old it shows the age instead of the time, for example
       // "NWS · 2 h old (text)". A problem message takes that place too.
-      const textMark = today.detail ? say('textMark') : say('noTextMark')
+      const hasText = Boolean(today.detail || today.nightDetail)
+      const textMark = hasText ? say('textMark') : say('noTextMark')
       if (this.searching) {
-        ui.source.setProperty(prop.TEXT, locating)
+        this.setSource(this.canUseApprox() ? shortForecast(say('useApprox'), 34) : locating)
+      } else if (busy) {
+        // Keep the transient status short, without the time and text mark.
+        this.setSource([forecast.sourceLabel || '', busy].filter(Boolean).join(' '))
       } else {
         const age = ageText(forecast.savedAt, Date.now(), FRESH_MS, say)
         const status = this.state.message ? ` - ${say(this.state.message)}` : age ? ` · ${age}` : clockOf(forecast.savedAt)
-        ui.source.setProperty(prop.TEXT, `${forecast.sourceLabel || ''}${status}${busy}${textMark}`)
+        this.setSource(`${forecast.sourceLabel || ''}${status}${textMark}`)
       }
+    },
+
+    // Keep the source line on one line. A long status or text mark in Large
+    // text mode uses a slightly smaller size instead of clipping at the edge.
+    // Measure only when the text or the text size setting changes, because
+    // render runs often, for example on every GPS search step.
+    setSource(text) {
+      const preferred = this.settings.big ? BIG.source.s : NORMAL.source.s
+      if (text === this.sourceText && preferred === this.sourcePreferred) return
+      this.sourceText = text
+      this.sourcePreferred = preferred
+      ui.source.setProperty(prop.TEXT_SIZE, px(fitSourceSize(text, preferred)))
+      ui.source.setProperty(prop.TEXT, text)
     },
 
     onDestroy() {
@@ -569,6 +675,10 @@ Page(
       if (this.searchTimer) {
         clearInterval(this.searchTimer)
         this.searchTimer = null
+      }
+      if (this.autoTimer) {
+        clearInterval(this.autoTimer)
+        this.autoTimer = null
       }
       this.searching = false
       if (this.flow) {
@@ -589,6 +699,16 @@ Page(
 
 function rect(box, top) {
   return { y: px(box.y) + top, h: px(box.h) }
+}
+
+// Largest text size (in design units) where `text` stays on one line.
+function fitSourceSize(text, preferred) {
+  if (!text) return preferred
+  for (let size = preferred; size > SOURCE_MIN_SIZE; size -= 1) {
+    const layout = getTextLayout(text, { text_size: px(size), text_width: BOX.w, wrapped: 1 })
+    if (!layout || layout.rows <= 1) return size
+  }
+  return SOURCE_MIN_SIZE
 }
 
 function setText(w, value) {
@@ -650,8 +770,11 @@ function sunOf(day, aqi, say) {
 }
 
 function alertOf(forecast) {
-  const first = forecast.alerts && forecast.alerts[0]
-  return first ? `! ${first.event}` : ''
+  const alerts = forecast.alerts || []
+  const first = alerts[0]
+  if (!first) return ''
+  const more = alerts.length > 1 ? ` (+${alerts.length - 1})` : ''
+  return `! ${first.event}${more}`
 }
 
 // Local clock time of the saved forecast, for example " 14:25".

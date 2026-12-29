@@ -82,6 +82,7 @@ Page({
       time: index === 0 ? say('nowLabel') : hour.time || '',
       temp: `${degreeOf(u.tempOf(hour.temp))}${u.temp}`,
       rain: hour.pop === null || hour.pop === undefined ? '' : say('rainPctShort', { v: hour.pop }),
+      amount: u.rainText(hour.rain),
     }))
 
     createWidget(widget.SCROLL_LIST, {
@@ -97,11 +98,12 @@ Page({
           item_bg_color: COLORS.row,
           item_bg_radius: px(20),
           text_view: [
-            { x: px(24), y: px(18), w: px(130), h: px(36), color: COLORS.white, text_size: px(26), key: 'time' },
-            { x: px(160), y: px(18), w: px(120), h: px(36), color: COLORS.accent, text_size: px(26), key: 'temp' },
-            { x: px(276), y: px(20), w: px(96), h: px(32), color: COLORS.grey, text_size: px(21), key: 'rain' },
+            { x: px(24), y: px(18), w: px(108), h: px(36), color: COLORS.white, text_size: px(26), key: 'time' },
+            { x: px(138), y: px(18), w: px(100), h: px(36), color: COLORS.accent, text_size: px(26), key: 'temp' },
+            { x: px(250), y: px(9), w: px(112), h: px(28), color: COLORS.grey, text_size: px(21), key: 'rain' },
+            { x: px(250), y: px(37), w: px(112), h: px(24), color: COLORS.accent, text_size: px(18), key: 'amount' },
           ],
-          text_view_count: 3,
+          text_view_count: 4,
         },
       ],
       item_config_count: 1,

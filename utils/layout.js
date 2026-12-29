@@ -32,3 +32,45 @@ export function paginate(text, measure, boxH) {
   }
   return pages
 }
+
+/**
+ * Put labelled text sections into pages that fit a box. `heightOf(text)` gives
+ * the height of a text block in pixels, and `lineHeight` is one line. Whole
+ * words are kept. Used by the NWS text, warnings and data pages.
+ */
+export function paginateSections(sections, boxH, heightOf, lineHeight) {
+  const pages = []
+  let page = { blocks: [], used: 0 }
+  const startPage = () => {
+    if (page.blocks.length) pages.push(page)
+    page = { blocks: [], used: 0 }
+  }
+  const line = Math.max(1, lineHeight)
+  for (const section of sections) {
+    const label = String(section.label || '')
+    const labelH = label ? Math.max(line, heightOf(label)) : 0
+    const restText = String(section.text || '')
+    if (labelH && restText && page.used + labelH + line > boxH) startPage()
+    if (label) {
+      page.blocks.push({ type: 'label', text: label, y: page.used, height: labelH })
+      page.used += labelH
+    }
+    let rest = restText
+    while (rest) {
+      const remaining = boxH - page.used
+      if (remaining < line) {
+        startPage()
+        continue
+      }
+      const chunks = paginate(rest, (text) => heightOf(text), remaining)
+      const chunk = chunks[0]
+      const height = Math.max(line, heightOf(chunk))
+      page.blocks.push({ type: 'text', text: chunk, y: page.used, height })
+      page.used += height
+      rest = chunks.slice(1).join(' ')
+      if (rest) startPage()
+    }
+  }
+  if (page.blocks.length) pages.push(page)
+  return pages.length ? pages : [{ blocks: [] }]
+}

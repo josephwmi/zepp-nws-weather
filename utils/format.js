@@ -72,3 +72,26 @@ export function addPlace(places, place) {
   list.push({ lat: Number(place.lat), lon: Number(place.lon), label: String((place && place.label) || '') })
   return list
 }
+
+/** True when an old forecast needs a new request while the page stays open. */
+export function needsAutoRefresh(forecast, now, freshMs, lastTryAt, retryMs) {
+  if (!forecast) return false
+  const savedAt = Number(forecast.savedAt) || 0
+  const age = Number(now) - savedAt
+  if (!isFinite(age) || age <= freshMs) return false
+  const last = Number(lastTryAt) || 0
+  if (last > 0 && Number(now) - last < retryMs) return false
+  return true
+}
+
+/** The hour with the highest rain chance in the next list, or null. */
+export function nextRainChance(hours) {
+  if (!Array.isArray(hours)) return null
+  let best = null
+  for (const hour of hours) {
+    const pop = Number(hour && hour.pop)
+    if (!isFinite(pop) || pop <= 0) continue
+    if (!best || pop > best.chance) best = { chance: Math.round(pop), time: String((hour && hour.time) || '') }
+  }
+  return best
+}

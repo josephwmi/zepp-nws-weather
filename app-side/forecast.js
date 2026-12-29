@@ -7,19 +7,22 @@
  * Two providers, one output shape:
  *   { source, sourceLabel, locationLabel,
  *     unit: { temp, wind },
- *     now:  { temp, feels, humidity, dewPoint, windSpeed, windDir, text, isDay, precip },
- *     hours: [ { time, temp, pop } ],       // up to 12 hours, from now on
+ *     now:  { temp, feels, humidity, dewPoint, windSpeed, windDir, text, isDay },
+ *     hours: [ { time, temp, pop, rain } ], // up to 12 hours, from now on
  *     nowcast: [ mm, mm, mm, mm ] | null,   // rain per 15 min for the next 60 min
  *     aqi: number | null,                    // US air quality index, Open-Meteo
- *     days: [ { date, label, hi, lo, pop, windSpeed, windDir, text, detail, sunrise, sunset, uv } ],
- *     alerts: [ { event, severity } ] }
+ *     days: [ { date, label, hi, lo, pop, rain, windSpeed, windDir, text, detail, nightDetail, sunrise, sunset, uv } ],
+ *     alerts: [ { event, severity, headline, description, instruction, area, expires, sent, onset } ] }
  *
  * `hours` keeps the units of the provider, like `now` and `days`. The watch
- * converts them for the unit setting.
+ * converts them for the unit setting. `rain` is the expected rain amount in
+ * millimetres, from Open-Meteo. NWS days and hours get it from the extra
+ * Open-Meteo request.
  *
  * `detail` is the long NWS text forecast of the day, for example "Mostly cloudy,
- * with a high near 52. Southwest wind around 12 mph." Only NWS gives it.
- * Open-Meteo days have an empty `detail`.
+ * with a high near 52. Southwest wind around 12 mph." `nightDetail` is the
+ * separate NWS text forecast for that night. Only NWS gives them.
+ * Open-Meteo days have empty `detail` and `nightDetail`.
  */
 
 const NWS_BASE = 'https://api.weather.gov'
@@ -30,7 +33,7 @@ const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search'
 const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.5.4 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.6.0 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -49,7 +52,8 @@ export function nwsAlertsUrl(lat, lon) {
 /** Open-Meteo gives sunrise, sunset, UV and the rain nowcast. NWS does not. */
 export function openMeteoSunUrl(lat, lon) {
   const query = [
-    'daily=sunrise,sunset,uv_index_max',
+    'daily=sunrise,sunset,uv_index_max,precipitation_sum',
+    'hourly=precipitation',
     'minutely_15=precipitation',
     'forecast_minutely_15=4',
     'timezone=auto',
@@ -62,11 +66,11 @@ export function openMeteoSunUrl(lat, lon) {
 
 export function openMeteoUrl(lat, lon) {
   const query = [
-    'current=temperature_2m,relative_humidity_2m,apparent_temperature,dew_point_2m,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m',
-    'hourly=temperature_2m,precipitation_probability',
+    'current=temperature_2m,relative_humidity_2m,apparent_temperature,dew_point_2m,is_day,weather_code,wind_speed_10m,wind_direction_10m',
+    'hourly=temperature_2m,precipitation_probability,precipitation',
     'minutely_15=precipitation',
     'forecast_minutely_15=4',
-    'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max',
+    'daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max',
     'timezone=auto',
     'forecast_days=7',
     `latitude=${lat.toFixed(4)}`,
@@ -108,6 +112,7 @@ export async function fetchForecast(getJson, lat, lon) {
     try {
       const extra = await getJson(openMeteoSunUrl(lat, lon), {})
       if (mergeSunAndUv(data.days, extra) > 0) data.sourceLabel = 'NWS+Open-Meteo'
+      mergeRain(data.days, data.hours, extra)
       data.nowcast = nowcastFrom(extra)
     } catch (error) {
       // Keep the NWS data as it is.
@@ -199,7 +204,19 @@ export function normalizeNws(input) {
     if (!date) continue
     let day = days.find((item) => item.date === date)
     if (!day) {
-      day = { date, label: weekday(date), hi: null, lo: null, pop: null, windSpeed: null, windDir: '', text: '', detail: '' }
+      day = {
+        date,
+        label: weekday(date),
+        hi: null,
+        lo: null,
+        pop: null,
+        rain: null,
+        windSpeed: null,
+        windDir: '',
+        text: '',
+        detail: '',
+        nightDetail: '',
+      }
       days.push(day)
     }
     const temp = numberOf(period.temperature)
@@ -208,13 +225,12 @@ export function normalizeNws(input) {
       if (period.shortForecast) day.text = period.shortForecast
       day.windSpeed = windOf(period.windSpeed)
       day.windDir = period.windDirection || ''
-    } else if (temp !== null) {
-      day.lo = temp
+      if (period.detailedForecast) day.detail = lineOf(period.detailedForecast)
+    } else {
+      if (temp !== null) day.lo = temp
       if (!day.text && period.shortForecast) day.text = period.shortForecast
+      if (period.detailedForecast) day.nightDetail = lineOf(period.detailedForecast)
     }
-    // The daytime text describes the day. Use the night text only when the
-    // daytime period of that date is missing.
-    if (period.detailedForecast && (period.isDaytime || !day.detail)) day.detail = lineOf(period.detailedForecast)
     day.pop = higher(day.pop, probabilityOf(period))
   }
 
@@ -251,10 +267,12 @@ export function normalizeOpenMeteo(json, lat, lon) {
       hi: numberOf(at(daily.temperature_2m_max, index)),
       lo: numberOf(at(daily.temperature_2m_min, index)),
       pop: numberOf(at(daily.precipitation_probability_max, index)),
+      rain: rainAmountOf(at(daily.precipitation_sum, index)),
       windSpeed: numberOf(at(daily.wind_speed_10m_max, index)),
       windDir: '',
       text: wmoText(at(daily.weather_code, index)),
       detail: '',
+      nightDetail: '',
       sunrise: clockOf(at(daily.sunrise, index)),
       sunset: clockOf(at(daily.sunset, index)),
       uv: numberOf(at(daily.uv_index_max, index)),
@@ -270,7 +288,6 @@ export function normalizeOpenMeteo(json, lat, lon) {
     windDir: compassOf(current.wind_direction_10m),
     text: wmoText(current.weather_code),
     isDay: current.is_day !== 0,
-    precip: numberOf(current.precipitation),
   }
 
   return {
@@ -293,8 +310,8 @@ export function nowcastFrom(json) {
   const list = minutely && Array.isArray(minutely.precipitation) ? minutely.precipitation : null
   if (!list || !list.length) return null
   return list.slice(0, 4).map((value) => {
-    const number = Number(value)
-    return isFinite(number) && number > 0 ? Math.round(number * 10) / 10 : 0
+    const amount = rainAmountOf(value)
+    return amount !== null && amount > 0 ? amount : 0
   })
 }
 
@@ -320,9 +337,11 @@ export function hoursFromNws(hourly) {
   const periods = hourly && hourly.properties && hourly.properties.periods
   if (!Array.isArray(periods)) return []
   return periods.slice(0, 12).map((period) => ({
+    at: String(period.startTime || '').slice(0, 16),
     time: clockOf(period.startTime),
     temp: numberOf(period.temperature),
     pop: probabilityOf(period),
+    rain: null,
   }))
 }
 
@@ -332,6 +351,7 @@ export function hoursFromOpenMeteo(json) {
   const times = Array.isArray(hourly.time) ? hourly.time : []
   const temps = Array.isArray(hourly.temperature_2m) ? hourly.temperature_2m : []
   const pops = Array.isArray(hourly.precipitation_probability) ? hourly.precipitation_probability : []
+  const rain = Array.isArray(hourly.precipitation) ? hourly.precipitation : []
   const nowHour = String(((json && json.current) || {}).time || '').slice(0, 13)
   let start = 0
   if (nowHour) {
@@ -344,9 +364,42 @@ export function hoursFromOpenMeteo(json) {
   }
   const hours = []
   for (let i = start; i < times.length && hours.length < 12; i += 1) {
-    hours.push({ time: String(times[i]).slice(11, 16), temp: numberOf(temps[i]), pop: numberOf(pops[i]) })
+    hours.push({
+      at: String(times[i]).slice(0, 16),
+      time: String(times[i]).slice(11, 16),
+      temp: numberOf(temps[i]),
+      pop: numberOf(pops[i]),
+      rain: rainAmountOf(rain[i]),
+    })
   }
   return hours
+}
+
+/** Copy the rain amount of each day and hour into the forecast lists. */
+export function mergeRain(days, hours, json) {
+  const daily = (json && json.daily) || {}
+  const dates = Array.isArray(daily.time) ? daily.time : []
+  if (Array.isArray(days)) {
+    for (const day of days) {
+      const index = dates.indexOf(day.date)
+      if (index < 0) continue
+      const amount = rainAmountOf(at(daily.precipitation_sum, index))
+      if (amount !== null) day.rain = amount
+    }
+  }
+  const hourly = (json && json.hourly) || {}
+  const times = Array.isArray(hourly.time) ? hourly.time : []
+  const values = Array.isArray(hourly.precipitation) ? hourly.precipitation : []
+  if (Array.isArray(hours) && times.length) {
+    const byHour = {}
+    for (let i = 0; i < times.length; i += 1) {
+      const amount = rainAmountOf(values[i])
+      if (amount !== null) byHour[String(times[i]).slice(0, 16)] = amount
+    }
+    for (const hour of hours) {
+      if (hour.at && byHour[hour.at] !== undefined) hour.rain = byHour[hour.at]
+    }
+  }
 }
 
 /** Copy sunrise, sunset and UV of each date into the day list. */
@@ -406,6 +459,15 @@ function numberOf(value) {
   return Math.round(Math.max.apply(null, found.map(Number)))
 }
 
+// Expected rain amount in millimetres, with one decimal place.
+function rainAmountOf(value) {
+  if (typeof value === 'string') value = value.trim()
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  if (!isFinite(number) || number < 0) return null
+  return Math.round(number * 10) / 10
+}
+
 function windOf(value) {
   // "10 to 15 mph" - take the top of the range.
   return numberOf(value)
@@ -454,7 +516,6 @@ function nwsNow(hourly) {
     windDir: period.windDirection || '',
     text: period.shortForecast || '',
     isDay: period.isDaytime !== false,
-    precip: probabilityOf(period),
   }
 }
 
@@ -476,14 +537,23 @@ function nwsNowFromDay(day) {
     windDir: day.windDir || '',
     text: day.text || '',
     isDay: true,
-    precip: day.pop,
   }
 }
 
 function nwsAlerts(alerts) {
   const features = alerts && Array.isArray(alerts.features) ? alerts.features : []
-  return features.slice(0, 3).map((feature) => {
+  return features.map((feature) => {
     const props = (feature && feature.properties) || {}
-    return { event: props.event || 'Alert', severity: props.severity || '' }
+    return {
+      event: props.event || 'Alert',
+      severity: props.severity || '',
+      headline: lineOf(props.headline),
+      description: lineOf(props.description),
+      instruction: lineOf(props.instruction),
+      area: lineOf(props.areaDesc),
+      expires: props.expires || props.ends || '',
+      sent: props.sent || '',
+      onset: props.onset || '',
+    }
   })
 }
