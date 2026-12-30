@@ -3,15 +3,8 @@ import { getDeviceInfo } from '@zos/device'
 import { back } from '@zos/router'
 import { t } from '../utils/i18n'
 import { loadSettings } from '../utils/settings'
-import { loadLocationInfo } from '../utils/cache'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { loadLastError, loadLocationInfo } from '../utils/cache'
+import { themeColors } from '../utils/theme'
 
 // Short help for the source line and the status messages on the main page.
 // The second page is shown with the Next button, as on the text page.
@@ -21,10 +14,12 @@ Page({
   onInit() {
     this.settings = loadSettings()
     this.locationInfo = loadLocationInfo()
+    this.lastError = loadLastError()
   },
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const width = screen.width
     const height = screen.height
     const lang = this.settings.lang
@@ -32,6 +27,11 @@ Page({
     const info = this.locationInfo || {}
     const diagGps = info.gps || '--'
     const diagPerm = info.permission || '--'
+    const lastError = this.lastError
+    const errorClock = lastError && lastError.at ? new Date(lastError.at) : null
+    const errText = lastError
+      ? `${lastError.message}${errorClock && !isNaN(errorClock.getTime()) ? ` (${String(errorClock.getHours()).padStart(2, '0')}:${String(errorClock.getMinutes()).padStart(2, '0')})` : ''}`
+      : say('none')
     createWidget(widget.FILL_RECT, { x: 0, y: 0, w: width, h: height, color: COLORS.bg })
 
     // Round screens narrow at the bottom. Keep both buttons inside the circle
@@ -39,7 +39,7 @@ Page({
     const round = width === height
     const margin = Math.round(width * 0.117)
     const contentW = width - margin * 2
-    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const buttonH = Math.max(44, Math.round(height * (round ? 0.0833 : 0.096)))
     const gap = Math.round(width * (round ? 0.025 : 0.04))
     const halfW = round ? Math.round(width * 0.1917) : Math.round((contentW - gap) / 2)
     const buttonX = round ? Math.round((width - halfW * 2 - gap) / 2) : margin
@@ -75,6 +75,7 @@ Page({
           `${say('noData')}: ${say('helpNoData')}`,
           `${say('updating').trim()}: ${say('helpUpdating')}`,
           `${say('alertsSetting')}: ${say('helpAlerts')}`,
+          `${say('lastErrorLabel')}: ${errText}`,
         ].join('\n'),
       },
     ]
@@ -103,7 +104,7 @@ Page({
     })
     // Use the largest text size that keeps both pages inside the body box.
     // Longer languages use a smaller size instead of clipping the last line.
-    const bodySizes = [0.035, 0.0325, 0.03, 0.0275, 0.025].map((share) => Math.round(width * share))
+    const bodySizes = [0.035, 0.0325, 0.03, 0.0275, 0.025, 0.0235, 0.022].map((share) => Math.round(width * share))
     const measure = (text, size) => {
       const layout = getTextLayout(text, { text_size: size, text_width: contentW, wrapped: 1 })
       return layout && layout.height ? layout.height : 0

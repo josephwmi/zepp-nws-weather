@@ -6,16 +6,8 @@ import { t, monthName, weekdayName } from '../utils/i18n'
 import { loadSettings } from '../utils/settings'
 import { paginate, paginateSections } from '../utils/layout'
 import { splitDayText } from '../utils/text'
-import { fixtureDay } from '../utils/fixture'
 import { conditionText } from '../utils/conditions'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { themeColors } from '../utils/theme'
 
 // Body text sizes as a share of the screen width, largest first. The page
 // uses the first size that shows the whole text on one page.
@@ -28,23 +20,21 @@ Page({
   // `params` is the JSON string given to push({ url: 'page/text', params: { index } }).
   onInit(params) {
     let index = 0
-    let fixture = ''
     try {
       const value = !params ? null : typeof params === 'string' ? JSON.parse(params) : params
       if (value && typeof value.index === 'number') index = value.index
-      if (value && typeof value.fixture === 'string') fixture = value.fixture
     } catch (error) {
       index = 0
     }
     this.settings = loadSettings()
     const forecast = loadForecast()
     const days = forecast && Array.isArray(forecast.days) ? forecast.days : []
-    // A fixture day comes from the test hook, not from the forecast.
-    this.state.day = (fixture && fixtureDay(fixture)) || days[index] || null
+    this.state.day = days[index] || null
   },
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const width = screen.width
     const height = screen.height
     const lang = this.settings.lang
@@ -58,7 +48,7 @@ Page({
     // Round screens narrow at the bottom. Keep both page buttons inside the
     // circle with a smaller height, text size and width than on square screens.
     const round = width === height
-    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const buttonH = Math.max(44, Math.round(height * (round ? 0.0833 : 0.096)))
     const buttonY = Math.round(height * 0.8625)
     const buttonText = Math.round(width * (round ? 0.0417 : 0.0458))
     const gap = Math.round(width * (round ? 0.025 : 0.04))

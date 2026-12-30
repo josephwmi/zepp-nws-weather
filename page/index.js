@@ -6,7 +6,6 @@ import { queryPermission, requestPermission } from '@zos/app'
 import { Geolocation, Vibrator, VIBRATOR_SCENE_SHORT_STRONG } from '@zos/sensor'
 import { BasePage } from '@zeppos/zml/base-page'
 import {
-  FRESH_MS,
   isFresh,
   loadCoords,
   loadForecast,
@@ -14,34 +13,28 @@ import {
   saveCoords,
   saveForecast,
   saveIpCache,
+  saveLastError,
   saveLocationInfo,
+  savePlaceForecast,
 } from '../utils/cache'
 import { cacheIsFresh, createLocationFlow, decimalOf, validPoint } from '../utils/location'
 import { shortForecast } from '../utils/text'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
-import { loadSettings } from '../utils/settings'
-import { ageText, needsAutoRefresh, newAlertEvents, nowcastText } from '../utils/format'
+import { loadSettings, refreshMs } from '../utils/settings'
+import { ageText, inQuietHours, isStale, needsAutoRefresh, newAlertEventsAtLevel, nowcastText } from '../utils/format'
 import { conditionText } from '../utils/conditions'
 import { ensureAlerts } from '../utils/background'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  accent: 0x6fc4f2,
-  warn: 0xffb74d,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { themeColors } from '../utils/theme'
 
 // The condition line has 340 px. 22 characters at 25 px keeps
 // "Scattered Snow Showers" whole. The large text layout uses 32 px, so it
 // keeps fewer characters.
 const MAIN_TEXT_MAX = 22
 const BIG_TEXT_MAX = 17
-// The smallest source line size. Long status text shrinks to fit one line.
-const SOURCE_MIN_SIZE = 14
+// The smallest size for the one-line extra rows. Long text shrinks to fit
+// the text box instead of clipping at the sides.
+const LINE_MIN_SIZE = 14
 
 const LOCATION_PERMISSION = 'device:os.geolocation'
 // Wait this long for the permission answer before the approximate fallback.
@@ -116,6 +109,7 @@ Page(
 
     build() {
       const screen = getDeviceInfo()
+      const COLORS = themeColors(this.settings)
       const L = this.settings.big ? BIG : NORMAL
       // Center the 480 x 480 design area on taller square screens.
       const top = Math.max(0, Math.round((screen.height - 480 * (screen.width / 480)) / 2))
@@ -134,13 +128,19 @@ Page(
         text: '',
         click_up: () => this.openText(),
       })
-      ui.hilo = createWidget(widget.TEXT, { ...BOX, ...rect(L.hilo, top), text_size: px(L.hilo.s), color: COLORS.accent, text: '' })
+      // A tap on the high / low line opens the 7-day temperature chart.
+      ui.hilo = createWidget(widget.TEXT, { ...BOX, ...rect(L.hilo, top), text_size: px(L.hilo.s), color: COLORS.accent, text: '', click_up: () => push({ url: 'page/chart' }) })
       ui.wind = createWidget(widget.TEXT, { ...BOX, ...rect(L.wind, top), text_size: px(L.wind.s), color: COLORS.grey, text: '' })
       ui.extra = L.extra
         ? createWidget(widget.TEXT, { ...BOX, ...rect(L.extra, top), text_size: px(L.extra.s), color: COLORS.grey, text: '' })
         : null
       ui.sun = L.sun
         ? createWidget(widget.TEXT, { ...BOX, ...rect(L.sun, top), text_size: px(L.sun.s), color: COLORS.accent, text: '' })
+        : null
+      // The rain line and the alert line share the same area. Create the rain
+      // line first so an alert on top receives the tap.
+      ui.rain = L.rain
+        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain, top), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
         : null
       ui.alert = createWidget(widget.TEXT, {
         ...BOX,
@@ -149,11 +149,10 @@ Page(
         color: COLORS.warn,
         text_style: text_style.WRAP,
         text: '',
-        click_up: () => this.openAlerts(),
+        click_up: () => {
+          if (alertOf(this.state.forecast)) this.openAlerts()
+        },
       })
-      ui.rain = L.rain
-        ? createWidget(widget.TEXT, { ...BOX, ...rect(L.rain, top), text_size: px(L.rain.s), color: COLORS.accent, text: '' })
-        : null
       // A tap on the source line gets a new forecast.
       ui.source = createWidget(widget.TEXT, {
         ...BOX,
@@ -218,6 +217,9 @@ Page(
     },
 
     onResume() {
+      // Settings can change on the menu page while this page stays open.
+      this.settings = loadSettings()
+      if (!this.destroyed) this.render()
       const refreshing = this.flow ? this.flow.refreshApprox() : false
       if (!refreshing) this.autoRefresh()
     },
@@ -233,7 +235,7 @@ Page(
       const forecast = this.state.forecast
       if (!forecast || !this.state.coords) return
       const now = Date.now()
-      if (!needsAutoRefresh(forecast, now, FRESH_MS, this.lastAutoTry, AUTO_RETRY_MS)) return
+      if (!needsAutoRefresh(forecast, now, refreshMs(this.settings), this.lastAutoTry, AUTO_RETRY_MS)) return
       this.lastAutoTry = now
       this.loadWeather(true, true)
     },
@@ -551,7 +553,7 @@ Page(
 
     // A saved forecast under 30 minutes old is used again, unless `force` is set.
     loadWeather(force, keepApprox) {
-      if (!force && isFresh(this.state.forecast)) return
+      if (!force && isFresh(this.state.forecast, refreshMs(this.settings))) return
       if (this.state.busy) return
 
       const coords = this.state.coords
@@ -576,8 +578,11 @@ Page(
           if (reply && reply.ok && reply.data) {
             const previous = this.state.forecast
             const stored = saveForecast(reply.data)
+            savePlaceForecast(coords.lat, coords.lon, stored)
             // Vibrate when a warning appears that the last forecast did not have.
-            if (newAlertEvents(previous, stored).length) vibrate()
+            // The severity and quiet-hour settings also apply here.
+            const events = newAlertEventsAtLevel(previous, stored, this.settings.minSeverity)
+            if (events.length && !inQuietHours(Date.now(), this.settings.quiet)) vibrate()
             this.state.forecast = stored
             // Outside the US the NWS has no grid (HTTP 404). That is not a
             // failure the user must see, so only other notes show a message.
@@ -585,11 +590,13 @@ Page(
             this.state.message = note && note.indexOf('404') < 0 ? 'nwsDown' : ''
           } else {
             this.state.message = 'weatherErr'
+            saveLastError((reply && reply.error) || 'weather error')
           }
         })
         .catch(() => {
           if (this.destroyed) return
           this.state.message = 'phoneOff'
+          saveLastError(`${t(this.settings.lang, 'phoneOff')}: no connection to the phone`)
         })
         .then(() => {
           this.state.busy = false
@@ -608,15 +615,15 @@ Page(
         ui.cond.setProperty(prop.TEXT, message)
         setText(ui.hilo, '')
         setText(ui.wind, '')
-        setText(ui.extra, '')
-        setText(ui.sun, '')
+        this.setLine('extra', ui.extra, '', NORMAL.extra.s)
+        this.setLine('sun', ui.sun, '', NORMAL.sun.s)
         setText(ui.alert, '')
         setText(ui.rain, '')
         this.setSource(this.canUseApprox() ? shortForecast(say('useApprox'), 34) : '')
         return
       }
 
-      const u = displayUnits(forecast, this.settings.units)
+      const u = displayUnits(forecast, this.settings.units, this.settings.wind)
       const now = forecast.now || {}
       const today = (forecast.days && forecast.days[0]) || {}
       const busy = this.state.busy ? say('updating').trim() : ''
@@ -630,8 +637,8 @@ Page(
       ui.cond.setProperty(prop.TEXT, shortForecast(conditionText(now.text || today.text || '', lang), condMax))
       ui.hilo.setProperty(prop.TEXT, highLow(today, u, say))
       ui.wind.setProperty(prop.TEXT, windOf(now, u, today, say))
-      setText(ui.extra, feelsOf(now, u, say))
-      setText(ui.sun, sunOf(today, forecast.aqi, say))
+      this.setLine('extra', ui.extra, feelsOf(now, u, say), NORMAL.extra.s)
+      this.setLine('sun', ui.sun, sunOf(today, forecast.aqi, say), NORMAL.sun.s)
       const alert = alertOf(forecast)
       const rain = alert ? '' : nowcastText(forecast.nowcast, say)
       ui.alert.setProperty(prop.TEXT, alert)
@@ -647,8 +654,18 @@ Page(
         // Keep the transient status short, without the time and text mark.
         this.setSource([forecast.sourceLabel || '', busy].filter(Boolean).join(' '))
       } else {
-        const age = ageText(forecast.savedAt, Date.now(), FRESH_MS, say)
-        const status = this.state.message ? ` - ${say(this.state.message)}` : age ? ` · ${age}` : clockOf(forecast.savedAt)
+        const now = Date.now()
+        const age = ageText(forecast.savedAt, now, refreshMs(this.settings), say)
+        const old = age && isStale(forecast.savedAt, now) ? ` (${say('oldData')})` : ''
+        // When offline, keep the age of the last good forecast on the line.
+        const status =
+          this.state.message === 'phoneOff' && age
+            ? ` - ${say('phoneOff')} · ${age}${old}`
+            : this.state.message
+              ? ` - ${say(this.state.message)}`
+              : age
+                ? ` · ${age}${old}`
+                : clockOf(forecast.savedAt)
         this.setSource(`${forecast.sourceLabel || ''}${status}${textMark}`)
       }
     },
@@ -662,8 +679,22 @@ Page(
       if (text === this.sourceText && preferred === this.sourcePreferred) return
       this.sourceText = text
       this.sourcePreferred = preferred
-      ui.source.setProperty(prop.TEXT_SIZE, px(fitSourceSize(text, preferred)))
+      ui.source.setProperty(prop.TEXT_SIZE, px(fitLineSize(text, preferred, BOX.w)))
       ui.source.setProperty(prop.TEXT, text)
+    },
+
+    // Fit one line of text to the box width. A long translation shrinks a
+    // little instead of clipping at the sides. Measure only when the text or
+    // the size setting changes, because render runs often.
+    setLine(key, w, text, preferred) {
+      if (!w) return
+      if (!this.lineFits) this.lineFits = {}
+      let fit = this.lineFits[key]
+      if (!fit || fit.text !== text || fit.preferred !== preferred) {
+        fit = this.lineFits[key] = { text, preferred, size: fitLineSize(text, preferred, BOX.w) }
+      }
+      w.setProperty(prop.TEXT_SIZE, px(fit.size))
+      w.setProperty(prop.TEXT, text)
     },
 
     onDestroy() {
@@ -702,13 +733,13 @@ function rect(box, top) {
 }
 
 // Largest text size (in design units) where `text` stays on one line.
-function fitSourceSize(text, preferred) {
+function fitLineSize(text, preferred, width) {
   if (!text) return preferred
-  for (let size = preferred; size > SOURCE_MIN_SIZE; size -= 1) {
-    const layout = getTextLayout(text, { text_size: px(size), text_width: BOX.w, wrapped: 1 })
+  for (let size = preferred; size > LINE_MIN_SIZE; size -= 1) {
+    const layout = getTextLayout(text, { text_size: px(size), text_width: width, wrapped: 1 })
     if (!layout || layout.rows <= 1) return size
   }
-  return SOURCE_MIN_SIZE
+  return LINE_MIN_SIZE
 }
 
 function setText(w, value) {

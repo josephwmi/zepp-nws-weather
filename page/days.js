@@ -8,19 +8,12 @@ import { t, weekdayName } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
 import { conditionText } from '../utils/conditions'
+import { themeColors } from '../utils/theme'
 
 // A row has 202 px for the condition. 19 characters at 18 px keeps
 // "Snow Showers Likely" whole. The large text rows use 20 px and 18 characters.
 const ROW_TEXT_MAX = 19
 const ROW_TEXT_MAX_BIG = 18
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  accent: 0x6fc4f2,
-  row: 0x18213a,
-}
 
 // Row sizes in design units (480 wide), the same units as px().
 const ROW_NORMAL = {
@@ -51,6 +44,7 @@ Page({
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const lang = this.settings.lang
     const say = (key, vars) => t(lang, key, vars)
     const big = this.settings.big
@@ -59,7 +53,7 @@ Page({
 
     const forecast = this.forecast
     const days = forecast && Array.isArray(forecast.days) ? forecast.days.slice(0, 7) : []
-    const u = displayUnits(forecast, this.settings.units)
+    const u = displayUnits(forecast, this.settings.units, this.settings.wind)
 
     if (!days.length) {
       createWidget(widget.TEXT, {

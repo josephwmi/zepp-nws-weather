@@ -20,9 +20,10 @@ const units = await load('utils/units.js')
 const format = await load('utils/format.js')
 const layout = await load('utils/layout.js')
 const textUtil = await load('utils/text.js')
-const fixture = await load('utils/fixture.js')
 const location = await load('utils/location.js')
 const conditions = await load('utils/conditions.js')
+const widget = await load('utils/widget.js')
+const theme = await load('utils/theme.js')
 
 const say = (key, vars) => i18n.t('en', key, vars)
 
@@ -54,9 +55,9 @@ function nwsFixture() {
     })
   }
   const hourlyPeriods = []
-  for (let hour = 0; hour < 14; hour += 1) {
+  for (let hour = 0; hour < 26; hour += 1) {
     hourlyPeriods.push({
-      startTime: `2026-12-15T${String(6 + hour).padStart(2, '0')}:00:00-06:00`,
+      startTime: `2026-12-15T${String((6 + hour) % 24).padStart(2, '0')}:00:00-06:00`,
       temperature: 50 + hour,
       dewpoint: { value: 1 },
       relativeHumidity: { value: 70 },
@@ -173,11 +174,12 @@ test('normalizeNws: days, day and night detail, hours, dew point, alerts', () =>
   assert.equal(data.days[0].lo, 30)
   assert.equal(data.days[0].pop, 20)
   assert.equal(data.now.dewPoint, 34, '1 C is 34 F')
-  assert.equal(data.hours.length, 12)
+  assert.equal(data.hours.length, 24)
   assert.equal(data.hours[0].time, '06:00')
   assert.equal(data.hours[0].temp, 50)
   assert.equal(data.hours[0].pop, 10)
   assert.equal(data.hours[11].time, '17:00')
+  assert.equal(data.hours[23].time, '05:00')
   assert.equal(data.nowcast, null)
   assert.equal(data.aqi, null)
   assert.deepEqual(data.alerts, [
@@ -210,12 +212,13 @@ test('normalizeOpenMeteo: days, hours from the current hour, nowcast, dew point'
   assert.equal(data.now.feels, 7)
   assert.equal(data.now.dewPoint, 5)
   assert.equal(data.now.windDir, 'SW')
-  assert.equal(data.hours.length, 12)
+  assert.equal(data.hours.length, 24)
   assert.equal(data.hours[0].time, '14:00', 'starts at the current hour')
   assert.equal(data.hours[0].pop, 40)
   assert.equal(data.hours[0].rain, 0.5)
   assert.equal(data.hours[1].rain, 0)
   assert.equal(data.hours[11].time, '01:00', 'goes over midnight')
+  assert.equal(data.hours[23].time, '13:00')
   assert.deepEqual(data.nowcast, [0, 0, 0.4, 1.6])
 })
 
@@ -287,7 +290,7 @@ test('fetchForecast (outside US): Open-Meteo with note and air quality', async (
   assert.match(data.note, /NWS: HTTP 404/)
   assert.equal(data.aqi, 30)
   assert.equal(data.days.length, 7)
-  assert.equal(data.hours.length, 12)
+  assert.equal(data.hours.length, 24)
   assert.equal(nwsCalled, 1, 'stops after the first NWS failure')
 })
 
@@ -411,6 +414,22 @@ test('displayUnits: rain amount in millimetres with °C and inches with °F', ()
   assert.equal(f.rainText(0.1), '<0.01in')
 })
 
+test('displayUnits: separate wind units (mph, km/h, m/s, kn)', () => {
+  const f = { unit: { temp: 'F', wind: 'mph' } }
+  const c = { unit: { temp: 'C', wind: 'km/h' } }
+  const ms = units.displayUnits(f, 'f', 'm/s')
+  assert.equal(ms.wind, 'm/s')
+  assert.equal(ms.speedOf(10), 4, '10 mph is about 4 m/s')
+  const kn = units.displayUnits(c, 'c', 'kn')
+  assert.equal(kn.wind, 'kn')
+  assert.equal(kn.speedOf(100), 54, '100 km/h is about 54 kn')
+  const mphFromC = units.displayUnits(c, 'c', 'mph')
+  assert.equal(mphFromC.wind, 'mph')
+  assert.equal(mphFromC.speedOf(16), 10)
+  const auto = units.displayUnits(c, 'f', 'auto')
+  assert.equal(auto.wind, 'mph', 'auto follows the temperature unit')
+})
+
 // ----------------------------------------------------------------- i18n.js
 
 test('i18n: all languages have the same keys', () => {
@@ -425,17 +444,34 @@ test('i18n: lookup, fallback and variables', () => {
   assert.equal(i18n.t('de', 'days7'), '7 Tage')
   assert.equal(i18n.t('es', 'days7'), '7 días')
   assert.equal(i18n.t('fr', 'days7'), '7 jours')
+  assert.equal(i18n.t('it', 'days7'), '7 giorni')
+  assert.equal(i18n.t('pt', 'days7'), '7 dias')
+  assert.equal(i18n.t('nl', 'days7'), '7 dagen')
+  assert.equal(i18n.t('ja', 'days7'), '7日間')
+  assert.equal(i18n.t('en', 'hoursTitle'), 'Next 24 hours')
+  assert.equal(i18n.t('ja', 'moonFull'), '満月')
+  assert.equal(i18n.weekdayName('2026-12-15', 'ja'), '火')
+  assert.equal(i18n.monthName(12, 'nl'), 'Dec')
   assert.equal(i18n.t('xx', 'days7'), '7 days', 'unknown language uses English')
   assert.equal(i18n.t('de', 'noSuchKey'), 'noSuchKey')
   assert.equal(i18n.t('en', 'ageMin', { n: 5 }), '5 min')
   assert.equal(i18n.t('de', 'aqi', { v: 42 }), 'AQI 42')
+  assert.equal(i18n.t('it', 'textFallback', { text: 'Pioggia' }), 'Pioggia. Nessun testo dettagliato NWS per questo giorno.')
+  assert.equal(i18n.t('pt', 'textFallbackNone'), 'Sem texto detalhado do NWS para este dia.')
+  assert.equal(i18n.t('nl', 'helpSourceTitle'), 'Bronregel')
+  assert.equal(i18n.t('ja', 'textFallback', { text: '雨' }), '雨。この日のNWSの詳細テキストはありません。')
 })
 
-test('conditionText and severityText: four languages and English fallback', () => {
+test('conditionText and severityText: eight languages and English fallback', () => {
   assert.equal(conditions.conditionText('Mostly Cloudy', 'en'), 'Mostly Cloudy')
   assert.equal(conditions.conditionText('Mostly Cloudy', 'de'), 'Überwiegend bewölkt')
   assert.equal(conditions.conditionText('Mostly Cloudy', 'es'), 'Mayormente nublado')
   assert.equal(conditions.conditionText('Mostly Cloudy', 'fr'), 'Plutôt nuageux')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'it'), 'Prevalentemente nuvoloso')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'pt'), 'Predominantemente nublado')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'nl'), 'Overwegend bewolkt')
+  assert.equal(conditions.conditionText('Mostly Cloudy', 'ja'), 'おおむね曇り')
+  assert.equal(conditions.conditionText('Chance Rain Showers Then Mostly Cloudy', 'ja'), 'にわか雨の可能性、のちおおむね曇り')
   assert.equal(conditions.conditionText('Scattered Snow Showers', 'es'), 'Chubascos de nieve dispersos')
   assert.equal(conditions.conditionText('Chance Rain Showers Then Mostly Cloudy', 'de'), 'Vereinzelt Regenschauer dann Überwiegend bewölkt')
   assert.equal(conditions.conditionText('Chance Rain Showers Then Mostly Cloudy', 'fr'), "Risque d'averses puis Plutôt nuageux")
@@ -446,6 +482,10 @@ test('conditionText and severityText: four languages and English fallback', () =
   assert.equal(conditions.severityText('Severe', 'de'), 'Schwer')
   assert.equal(conditions.severityText('Minor', 'es'), 'Leve')
   assert.equal(conditions.severityText('Moderate', 'fr'), 'Modérée')
+  assert.equal(conditions.severityText('Severe', 'it'), 'Grave')
+  assert.equal(conditions.severityText('Minor', 'pt'), 'Menor')
+  assert.equal(conditions.severityText('Moderate', 'nl'), 'Matig')
+  assert.equal(conditions.severityText('Extreme', 'ja'), '極度')
   assert.equal(conditions.severityText('Severe', 'en'), 'Severe')
   assert.equal(conditions.severityText('Other', 'de'), 'Other')
 })
@@ -537,6 +577,117 @@ test('addPlace: adds, skips duplicates, stops at five', () => {
   assert.equal(list[0].label, 'Topeka, KS', 'oldest place stays first')
 })
 
+test('warnings: severity filter, quiet hours and service due', () => {
+  const alerts = [
+    { event: 'A', severity: 'Minor' },
+    { event: 'B', severity: 'Moderate' },
+    { event: 'C', severity: 'Severe' },
+    { event: 'D', severity: 'Extreme' },
+    { event: 'E', severity: '' },
+  ]
+  assert.equal(format.severityRank('minor'), 1)
+  assert.equal(format.severityRank('Extreme'), 4)
+  assert.equal(format.severityRank('other'), 0)
+  assert.equal(format.alertsForLevel(alerts, 'any').length, 5)
+  assert.deepEqual(format.alertsForLevel(alerts, 'moderate').map((a) => a.event), ['B', 'C', 'D'])
+  assert.deepEqual(format.alertsForLevel(alerts, 'severe').map((a) => a.event), ['C', 'D'])
+  assert.deepEqual(format.alertsForLevel(alerts, 'extreme').map((a) => a.event), ['D'])
+  assert.deepEqual(
+    format.newAlertEventsAtLevel({ alerts: [alerts[0], alerts[2]] }, { alerts }, 'severe'),
+    ['D'],
+    'a new Minor warning does not notify at Severe level',
+  )
+
+  const at = (hour) => new Date(2026, 0, 1, hour, 0, 0).getTime()
+  assert.equal(format.inQuietHours(at(23), 'off'), false)
+  assert.equal(format.inQuietHours(at(23), '22-7'), true)
+  assert.equal(format.inQuietHours(at(2), '22-7'), true)
+  assert.equal(format.inQuietHours(at(7), '22-7'), false)
+  assert.equal(format.inQuietHours(at(12), '22-7'), false)
+  assert.equal(format.inQuietHours(at(0), '0-7'), true)
+  assert.equal(format.inQuietHours(at(6), '0-7'), true)
+  assert.equal(format.inQuietHours(at(7), '0-7'), false)
+  assert.equal(format.inQuietHours(at(8), '23-8'), false)
+  assert.equal(format.inQuietHours(at(3), 'bad'), false)
+
+  const now = 1000000000
+  const old = { savedAt: now - 31 * 60000 }
+  assert.equal(format.serviceDue(now, { alerts: false, refreshMin: 30 }, old, 0), false)
+  assert.equal(format.serviceDue(now, { alerts: true, refreshMin: 30 }, { savedAt: now - 10 * 60000 }, 0), false)
+  assert.equal(format.serviceDue(now, { alerts: true, refreshMin: 30 }, old, 0), true)
+  assert.equal(format.serviceDue(now, { alerts: true, refreshMin: 60 }, old, 0), false, '60 min interval keeps a 31 min forecast')
+  assert.equal(format.serviceDue(now, { alerts: true, refreshMin: 30 }, old, now - 60000), false, 'retry wait')
+  assert.equal(format.serviceDue(now, { alerts: true, refreshMin: 30 }, old, now - format.SERVICE_RETRY_MS), true)
+})
+
+test('stale forecast, day length and moon phase', () => {
+  const now = 1000000000
+  assert.equal(format.isStale(now - 60000, now), false)
+  assert.equal(format.isStale(now - format.STALE_MS, now), false)
+  assert.equal(format.isStale(now - format.STALE_MS - 1, now), true)
+  assert.equal(format.isStale(0, now), false)
+  assert.equal(format.dayLengthMinutes('07:34', '17:01'), 567)
+  assert.equal(format.dayLengthMinutes('17:01', '07:34'), 873, 'crosses midnight')
+  assert.equal(format.dayLengthMinutes('bad', '17:01'), null)
+  assert.equal(format.dayLengthMinutes('', ''), null)
+  assert.equal(format.dayLengthText('07:34', '17:01', say), '9 h 27 min')
+  assert.equal(format.dayLengthText('07:50', '08:00', say), '10 min')
+  assert.equal(format.moonPhaseIndex(Date.UTC(2000, 0, 6, 18, 14)), 0)
+  assert.equal(format.moonPhaseIndex(Date.UTC(2000, 0, 21, 6, 14)), 4, 'full moon')
+  assert.equal(format.moonPhaseKey(Date.UTC(2000, 0, 6, 18, 14)), 'moonNew')
+  assert.equal(format.moonPhaseIndex('bad'), -1)
+  assert.equal(format.moonPhaseKey('bad'), '')
+  assert.equal(format.nowcastSlots(null, (v) => String(v), '0'), '')
+  assert.equal(format.nowcastSlots([0, 0.2, null, 1.1], (v) => (Number(v) > 0 ? `${v}mm` : ''), '0'), '0 · 0.2mm · 0 · 1.1mm')
+})
+
+test('widget layout: round and square differ, upcoming hours and tap page', () => {
+  const round = widget.widgetLayout(480, 480)
+  const square = widget.widgetLayout(390, 450)
+  assert.equal(round.round, true)
+  assert.equal(square.round, false)
+  assert.notDeepEqual(round.box, square.box)
+  assert.ok(round.rows.source.y + round.rows.source.h <= 480)
+  assert.ok(square.rows.source.y + square.rows.source.h <= 450)
+  const roundCard = widget.widgetLayout(480, 480, 279)
+  const squareCard = widget.widgetLayout(390, 450, 270)
+  assert.ok(roundCard.rows.source.y + roundCard.rows.source.h <= 279)
+  assert.ok(squareCard.rows.source.y + squareCard.rows.source.h <= 270)
+  for (const key of ['place', 'temp', 'cond', 'hilo', 'rain', 'hours', 'next', 'source']) {
+    assert.ok(round.rows[key] && square.rows[key], `layout has ${key}`)
+  }
+  assert.equal(widget.upcomingHours([], () => 10, 'C', 3), '')
+  assert.equal(
+    widget.upcomingHours(
+      [
+        { time: '14:00', temp: 9.4, pop: 40 },
+        { time: '15:00', temp: 10, pop: 20 },
+        { time: '16:00', temp: 11, pop: null },
+        { time: '17:00', temp: 12, pop: 5 },
+      ],
+      (v) => Math.round(v),
+      'C',
+      3,
+    ),
+    '14:00 9°C 40% · 15:00 10°C 20% · 16:00 11°C',
+  )
+  assert.equal(widget.widgetTapUrl('app'), 'page/index')
+  assert.equal(widget.widgetTapUrl('days'), 'page/days')
+  assert.equal(widget.widgetTapUrl('hours'), 'page/hours')
+  assert.equal(widget.widgetTapUrl('alerts'), 'page/alerts')
+  assert.equal(widget.widgetTapUrl('bad'), 'page/index')
+})
+
+test('theme: normal and high contrast colours', () => {
+  const normal = theme.themeColors({ contrast: false })
+  const high = theme.themeColors({ contrast: true })
+  assert.equal(normal.bg, 0x0b1020)
+  assert.equal(high.bg, 0x000000)
+  assert.equal(high.white, 0xffffff)
+  assert.equal(high.accent, 0xffff00)
+  assert.equal(theme.themeColors(null).bg, 0x0b1020)
+})
+
 // --------------------------------------------------------------- layout.js
 
 test('paginate: splits on words and keeps every word', () => {
@@ -559,14 +710,12 @@ test('paginate: short text is one page, empty text is one empty page', () => {
   assert.deepEqual(layout.paginate(null, measure, 100), [''])
 })
 
-test('fixture: the long text needs more than one page', () => {
-  const day = fixture.fixtureDay('long')
-  assert.ok(day && day.detail.length > 1000)
-  assert.equal(fixture.fixtureDay('unknown'), null)
+test('paginate: long text uses more than one page and keeps every word', () => {
+  const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
   const measure = (text) => Math.ceil(text.length / 40) * 20
-  const pages = layout.paginate(day.detail, measure, 288)
+  const pages = layout.paginate(long, measure, 288)
   assert.ok(pages.length > 1, `pages: ${pages.length}`)
-  assert.equal(pages.join(' '), day.detail)
+  assert.equal(pages.join(' '), long)
 })
 
 test('paginate: a word taller than the box still goes on its own page', () => {

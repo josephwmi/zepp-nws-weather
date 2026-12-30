@@ -1,5 +1,55 @@
 # Change log
 
+## 1.7.0
+
+**Added**
+
+- Next 24 hours on the hours page (was 12).
+- 7-day temperature chart. Tap the high / low line on the main page.
+- 15-minute rain amounts for the next hour on the More page.
+- Day length and moon phase next to sunrise and sunset on the More page and the
+  chart page.
+- Widget: pick a saved place, show the next few hours, and choose the page that
+  opens on a tap. Round and square screens use their own layout.
+- Shortcut card for Zepp OS 3.0+: swipe left from the watchface and add it. It
+  fills the card height and opens the chosen page on a tap.
+- Warning severity filter (All, Moderate+, Severe+, Extreme), quiet hours and a
+  **Test warning** button.
+- Separate wind unit setting: Auto, mph, km/h, m/s or kn.
+- Italian, Portuguese, Dutch and Japanese. The main screens, settings, warnings,
+  new values, weather condition names and the long Help text are translated.
+- High contrast theme and larger menu touch rows in Large text mode. Buttons
+  are at least 44 px high.
+- Background refresh interval: 30, 60 or 120 minutes.
+- Last network error text and time on the Help page.
+- Stale forecast note: the source line adds `(old data)` after 6 hours and
+  keeps the age next to `Offline`.
+- GitHub Actions workflow: tests and build on each push and pull request, the
+  `.zab` package as an artifact, and a release asset for `v*` tags.
+- Store privacy note in `store/PRIVACY.md`.
+
+**Fixed**
+
+- The main page feel temperature, humidity, dew point, sunrise, sunset, UV and
+  air quality lines use a smaller text size when needed, so long translations
+  no longer clip at the sides on the round screen.
+- The shortcut card opens the page chosen in **Widget tap** on a tap.
+- Help and text fallback pages fit long translations on round and square
+  screens.
+
+**Changed**
+
+- The version number is 1.7.0, code 19.
+
+
+- Every phone-side HTTPS request has an 8-second timeout and one retry.
+  Client errors (4xx, except 429) are not repeated.
+- The saved forecast uses the Refresh window for the main page, the widget and
+  the background service.
+- Tests cover the new helpers: warning filter, quiet hours, service timing,
+  stale data, day length, moon phase, widget layout and text, wind units,
+  eight languages and the high contrast theme.
+
 ## 1.6.0
 
 **Added**

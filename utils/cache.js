@@ -6,6 +6,8 @@ const COORDS_KEY = 'weather.coords.v1'
 const PLACES_KEY = 'weather.places.v1'
 const LOCATION_INFO_KEY = 'weather.locationinfo.v1'
 const IP_CACHE_KEY = 'weather.ip.v1'
+const PLACE_FORECAST_KEY = 'weather.placeforecast.v1'
+const LAST_ERROR_KEY = 'weather.lasterror.v1'
 
 // A saved forecast is used again while it is this young. Long press refetches.
 // Older data stays on the screen with an age line next to the source name.
@@ -23,9 +25,47 @@ export function saveForecast(forecast) {
 }
 
 /** A forecast with no time stamp is old, so the app asks again. */
-export function isFresh(forecast) {
+export function isFresh(forecast, freshMs) {
   if (!forecast || !forecast.savedAt) return false
-  return Date.now() - forecast.savedAt <= FRESH_MS
+  const windowMs = Number(freshMs) > 0 ? Number(freshMs) : FRESH_MS
+  return Date.now() - forecast.savedAt <= windowMs
+}
+
+/** Saved forecast of a saved place, so the widget can show that place. */
+export function savePlaceForecast(lat, lon, forecast) {
+  const key = placeKey(lat, lon)
+  if (!key) return
+  const map = read(PLACE_FORECAST_KEY)
+  const next = map && typeof map === 'object' ? map : {}
+  next[key] = Object.assign({}, forecast, { savedAt: forecast && forecast.savedAt ? forecast.savedAt : Date.now() })
+  write(PLACE_FORECAST_KEY, next)
+}
+
+export function loadPlaceForecast(lat, lon) {
+  const key = placeKey(lat, lon)
+  if (!key) return null
+  const map = read(PLACE_FORECAST_KEY)
+  return map && typeof map === 'object' && map[key] ? map[key] : null
+}
+
+function placeKey(lat, lon) {
+  const a = Number(lat)
+  const b = Number(lon)
+  if (!isFinite(a) || !isFinite(b)) return ''
+  return `${a.toFixed(3)},${b.toFixed(3)}`
+}
+
+/** Last weather or connection error, shown on the Help page. */
+export function saveLastError(message) {
+  const text = String(message || '').trim()
+  if (!text) return
+  write(LAST_ERROR_KEY, { message: text.slice(0, 180), at: Date.now() })
+}
+
+export function loadLastError() {
+  const value = read(LAST_ERROR_KEY)
+  if (!value || typeof value !== 'object' || !value.message) return null
+  return { message: String(value.message), at: Number(value.at) || 0 }
 }
 
 export function loadCoords() {

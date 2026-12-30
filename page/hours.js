@@ -5,17 +5,10 @@ import { loadCoords, loadForecast } from '../utils/cache'
 import { t } from '../utils/i18n'
 import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
+import { themeColors } from '../utils/theme'
 
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  accent: 0x6fc4f2,
-  row: 0x18213a,
-}
-
-// The next 12 hours: time, temperature and rain chance. A tap on the
-// temperature on the main page opens this page.
+// The next 24 hours: time, temperature, rain chance and rain amount. A tap
+// on the temperature on the main page opens this page.
 Page({
   onInit() {
     this.forecast = loadForecast()
@@ -25,6 +18,7 @@ Page({
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const lang = this.settings.lang
     const say = (key, vars) => t(lang, key, vars)
     // Center the 480 x 480 design area on taller square screens.
@@ -44,8 +38,8 @@ Page({
     })
 
     const forecast = this.forecast
-    const hours = forecast && Array.isArray(forecast.hours) ? forecast.hours.slice(0, 12) : []
-    const u = displayUnits(forecast, this.settings.units)
+    const hours = forecast && Array.isArray(forecast.hours) ? forecast.hours.slice(0, 24) : []
+    const u = displayUnits(forecast, this.settings.units, this.settings.wind)
 
     if (!hours.length) {
       createWidget(widget.TEXT, {

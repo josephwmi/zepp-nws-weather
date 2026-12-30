@@ -7,15 +7,8 @@ import { displayUnits } from '../utils/units'
 import { loadSettings } from '../utils/settings'
 import { paginateSections } from '../utils/layout'
 import { conditionText } from '../utils/conditions'
-import { nowcastText } from '../utils/format'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { dayLengthText, moonPhaseKey, nowcastSlots, nowcastText } from '../utils/format'
+import { themeColors } from '../utils/theme'
 
 // All weather data on one page. Large text mode opens this page from the main
 // page, so no value is hidden when the letters are bigger.
@@ -28,6 +21,7 @@ Page({
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const width = screen.width
     const height = screen.height
     const lang = this.settings.lang
@@ -38,7 +32,7 @@ Page({
     const contentW = width - margin * 2
     const box = { x: margin, y: Math.round(height * 0.208), w: contentW, h: Math.round(height * 0.6) }
     const round = width === height
-    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const buttonH = Math.max(44, Math.round(height * (round ? 0.0833 : 0.096)))
     const buttonY = Math.round(height * 0.8625)
     const buttonText = Math.round(width * (round ? 0.0417 : 0.0458))
     const gap = Math.round(width * (round ? 0.025 : 0.04))
@@ -172,7 +166,7 @@ Page({
 function dataRows(forecast, coords, settings, say, lang) {
   if (!forecast) return []
   const rows = []
-  const u = displayUnits(forecast, settings.units)
+  const u = displayUnits(forecast, settings.units, settings.wind)
   const now = forecast.now || {}
   const today = (forecast.days && forecast.days[0]) || {}
   const line = (labelKey, value) => {
@@ -208,10 +202,19 @@ function dataRows(forecast, coords, settings, say, lang) {
   if (dew !== null) line('dewLabel', `${dew}°${u.temp}`)
   if (today.sunrise) line('sunriseLabel', today.sunrise)
   if (today.sunset) line('sunsetLabel', today.sunset)
+  const dayLen = dayLengthText(today.sunrise, today.sunset, say)
+  if (dayLen) line('dayLengthLabel', dayLen)
+  const moonKey = moonPhaseKey(today.date || Date.now())
+  if (moonKey) line('moonLabel', say(moonKey))
   if (today.uv !== null && today.uv !== undefined) line('uvLabel', String(today.uv))
   if (forecast.aqi !== null && forecast.aqi !== undefined) line('airLabel', say('aqi', { v: forecast.aqi }))
   const rainNow = nowcastText(forecast.nowcast, say)
-  line('nextHourLabel', rainNow)
+  const slots = nowcastSlots(forecast.nowcast, u.rainText, '0')
+  if (slots) {
+    line('nextHourLabel', `${rainNow ? rainNow + ' · ' : ''}15 min: ${slots}`)
+  } else {
+    line('nextHourLabel', rainNow)
+  }
 
   // The place line shows the approximate mark, the same as the main page.
   if (coords && coords.approx) {

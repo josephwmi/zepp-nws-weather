@@ -8,7 +8,7 @@
  *   { source, sourceLabel, locationLabel,
  *     unit: { temp, wind },
  *     now:  { temp, feels, humidity, dewPoint, windSpeed, windDir, text, isDay },
- *     hours: [ { time, temp, pop, rain } ], // up to 12 hours, from now on
+ *     hours: [ { time, temp, pop, rain } ], // up to 24 hours, from now on
  *     nowcast: [ mm, mm, mm, mm ] | null,   // rain per 15 min for the next 60 min
  *     aqi: number | null,                    // US air quality index, Open-Meteo
  *     days: [ { date, label, hi, lo, pop, rain, windSpeed, windDir, text, detail, nightDetail, sunrise, sunset, uv } ],
@@ -33,7 +33,7 @@ const GEOCODING_BASE = 'https://geocoding-api.open-meteo.com/v1/search'
 const IP_GEO_URLS = ['https://ipwho.is/', 'https://get.geojs.io/v1/ip/geo.json']
 
 // The NWS asks every caller to identify itself in the User-Agent header.
-const USER_AGENT = 'ZeppWeather7d/1.6.0 (kd8ybj@gmail.com)'
+const USER_AGENT = 'ZeppWeather7d/1.7.0 (kd8ybj@gmail.com)'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -332,11 +332,11 @@ async function airQualityOf(getJson, lat, lon) {
   }
 }
 
-/** Up to 12 hourly periods from the NWS hourly forecast. */
+/** Up to 24 hourly periods from the NWS hourly forecast. */
 export function hoursFromNws(hourly) {
   const periods = hourly && hourly.properties && hourly.properties.periods
   if (!Array.isArray(periods)) return []
-  return periods.slice(0, 12).map((period) => ({
+  return periods.slice(0, 24).map((period) => ({
     at: String(period.startTime || '').slice(0, 16),
     time: clockOf(period.startTime),
     temp: numberOf(period.temperature),
@@ -345,7 +345,7 @@ export function hoursFromNws(hourly) {
   }))
 }
 
-/** Up to 12 hours from now from an Open-Meteo answer. */
+/** Up to 24 hours from now from an Open-Meteo answer. */
 export function hoursFromOpenMeteo(json) {
   const hourly = (json && json.hourly) || {}
   const times = Array.isArray(hourly.time) ? hourly.time : []
@@ -363,7 +363,7 @@ export function hoursFromOpenMeteo(json) {
     }
   }
   const hours = []
-  for (let i = start; i < times.length && hours.length < 12; i += 1) {
+  for (let i = start; i < times.length && hours.length < 24; i += 1) {
     hours.push({
       at: String(times[i]).slice(0, 16),
       time: String(times[i]).slice(11, 16),

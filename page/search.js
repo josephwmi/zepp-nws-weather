@@ -8,15 +8,7 @@ import { placeAddStatus } from '../utils/format'
 import { shortForecast } from '../utils/text'
 import { t } from '../utils/i18n'
 import { BasePage } from '@zeppos/zml/base-page'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  row: 0x18213a,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { themeColors } from '../utils/theme'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const COLS = 7
@@ -29,6 +21,7 @@ Page(
   BasePage({
     onInit() {
       this.settings = loadSettings()
+      this.colors = themeColors(this.settings)
       this.query = ''
       this.busy = false
       this.results = []
@@ -42,13 +35,13 @@ Page(
     build() {
       const screen = getDeviceInfo()
       this.top = Math.max(0, Math.round((screen.height - 480 * (screen.width / 480)) / 2))
-      createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: COLORS.bg })
+      createWidget(widget.FILL_RECT, { x: 0, y: 0, w: screen.width, h: screen.height, color: this.colors.bg })
       createWidget(widget.TEXT, {
         x: px(40),
         y: px(24) + this.top,
         w: px(400),
         h: px(34),
-        color: COLORS.white,
+        color: this.colors.white,
         text_size: px(24),
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
@@ -60,14 +53,14 @@ Page(
         w: px(396),
         h: px(36),
         radius: px(18),
-        color: COLORS.row,
+        color: this.colors.row,
       })
       this.queryWidget = createWidget(widget.TEXT, {
         x: px(54),
         y: px(64) + this.top,
         w: px(372),
         h: px(36),
-        color: COLORS.white,
+        color: this.colors.white,
         text_size: px(21),
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
@@ -105,9 +98,9 @@ Page(
         w: px(w),
         h: px(h),
         radius: px(h / 2),
-        normal_color: COLORS.button,
-        press_color: COLORS.buttonPress,
-        color: COLORS.white,
+        normal_color: this.colors.button,
+        press_color: this.colors.buttonPress,
+        color: this.colors.white,
         text_size: px(19),
         text,
         click_func: click,
@@ -121,9 +114,11 @@ Page(
       const gridX = 42
       const gridW = 396
       const cellW = Math.floor((gridW - gap * (COLS - 1)) / COLS)
-      const cellH = 39
+      // Touch targets are at least 42 px high on the letter grid and 44 px
+      // on the control buttons, for use with large fingers and in Large mode.
+      const cellH = 42
       const rowGap = 5
-      const gridY = 112
+      const gridY = 110
       for (let index = 0; index < LETTERS.length; index += 1) {
         const row = Math.floor(index / COLS)
         const col = index % COLS
@@ -134,19 +129,19 @@ Page(
           w: px(cellW),
           h: px(cellH),
           radius: px(12),
-          normal_color: COLORS.button,
-          press_color: COLORS.buttonPress,
-          color: COLORS.white,
+          normal_color: this.colors.button,
+          press_color: this.colors.buttonPress,
+          color: this.colors.white,
           text_size: px(21),
           text: letter,
           click_func: () => this.tapLetter(letter),
         })
       }
-      const controlY = 292
+      const controlY = 302
       const controlW = 126
-      this.addButton(gridX, controlY, controlW, 42, this.say('searchDel'), () => this.tapDelete())
-      this.addButton(gridX + controlW + 9, controlY, controlW, 42, this.say('searchSpace'), () => this.tapLetter(' '))
-      this.addButton(gridX + (controlW + 9) * 2, controlY, controlW, 42, this.say('searchAction'), () => this.runSearch())
+      this.addButton(gridX, controlY, controlW, 44, this.say('searchDel'), () => this.tapDelete())
+      this.addButton(gridX + controlW + 9, controlY, controlW, 44, this.say('searchSpace'), () => this.tapLetter(' '))
+      this.addButton(gridX + (controlW + 9) * 2, controlY, controlW, 44, this.say('searchAction'), () => this.runSearch())
       this.addButton(150, 378, 180, 48, this.say('back'), () => back())
     },
 
@@ -169,7 +164,7 @@ Page(
         y: px(150) + this.top,
         w: px(372),
         h: px(130),
-        color: COLORS.grey,
+        color: this.colors.grey,
         text_size: px(23),
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
@@ -188,7 +183,7 @@ Page(
         y: px(160) + this.top,
         w: px(372),
         h: px(100),
-        color: COLORS.grey,
+        color: this.colors.grey,
         text_size: px(24),
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
@@ -231,9 +226,9 @@ Page(
         item_config: [
           {
             item_height: px(62),
-            item_bg_color: COLORS.row,
+            item_bg_color: this.colors.row,
             item_bg_radius: px(20),
-            text_view: [{ x: px(20), y: px(15), w: px(356), h: px(32), color: COLORS.white, text_size: px(21), key: 'label' }],
+            text_view: [{ x: px(20), y: px(15), w: px(356), h: px(32), color: this.colors.white, text_size: px(21), key: 'label' }],
             text_view_count: 1,
           },
         ],

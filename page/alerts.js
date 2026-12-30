@@ -6,14 +6,7 @@ import { t, weekdayName } from '../utils/i18n'
 import { loadSettings } from '../utils/settings'
 import { paginateSections } from '../utils/layout'
 import { severityText } from '../utils/conditions'
-
-const COLORS = {
-  bg: 0x0b1020,
-  white: 0xffffff,
-  grey: 0x9fb0c9,
-  button: 0x1f2b45,
-  buttonPress: 0x2f4066,
-}
+import { themeColors } from '../utils/theme'
 
 // All active NWS warnings: event, severity, time, area, full text and
 // instructions. Long text uses pages with Next, as on the NWS text page.
@@ -26,6 +19,7 @@ Page({
 
   build() {
     const screen = getDeviceInfo()
+    const COLORS = themeColors(this.settings)
     const width = screen.width
     const height = screen.height
     const lang = this.settings.lang
@@ -36,7 +30,7 @@ Page({
     const contentW = width - margin * 2
     const box = { x: margin, y: Math.round(height * 0.208), w: contentW, h: Math.round(height * 0.6) }
     const round = width === height
-    const buttonH = Math.round(height * (round ? 0.0833 : 0.096))
+    const buttonH = Math.max(44, Math.round(height * (round ? 0.0833 : 0.096)))
     const buttonY = Math.round(height * 0.8625)
     const buttonText = Math.round(width * (round ? 0.0417 : 0.0458))
     const gap = Math.round(width * (round ? 0.025 : 0.04))

@@ -1,19 +1,25 @@
 // Background warning service. It runs after the app is closed, gets a new
-// forecast through the phone side every 30 minutes, saves it for the app and
-// the widget, and shows a watch notification for each new weather warning.
+// forecast through the phone side on the refresh interval, saves it for the
+// app and the widget, and shows a watch notification for each new weather
+// warning that passes the severity and quiet-hour settings.
 import { BasePage } from '@zeppos/zml/base/base-page'
 import { pagePlugin as messagingPlugin } from '@zeppos/zml/3.0/module/messaging/plugin/page'
 import { Time } from '@zos/sensor'
 import { notify } from '@zos/notification'
-import { FRESH_MS, loadCoords, loadForecast, saveCoords, saveForecast } from '../utils/cache'
+import {
+  loadCoords,
+  loadForecast,
+  saveCoords,
+  saveForecast,
+  saveLastError,
+  savePlaceForecast,
+} from '../utils/cache'
 import { loadSettings } from '../utils/settings'
 import { refreshStore } from '../utils/store'
-import { newAlertEvents } from '../utils/format'
+import { inQuietHours, newAlertEventsAtLevel, serviceDue } from '../utils/format'
 import { validPoint } from '../utils/location'
 import { t } from '../utils/i18n'
 
-// After a failed phone or weather request, wait this long before the next try.
-const RETRY_MS = 5 * 60 * 1000
 // A request that never answers must not block the next check.
 const BUSY_MS = 45 * 1000
 
@@ -52,24 +58,23 @@ AppService(
       }
       refreshStore()
       const settings = loadSettings()
-      if (!settings.alerts) return
-      if (this.lastTry > 0 && now - this.lastTry < RETRY_MS) return
-      const forecast = loadForecast()
-      if (forecast && forecast.savedAt && now - forecast.savedAt < FRESH_MS) return
-      this.fetchAndNotify(settings.lang)
+      if (!serviceDue(now, settings, loadForecast(), this.lastTry)) return
+      this.fetchAndNotify(settings)
     },
 
-    fetchAndNotify(lang) {
+    fetchAndNotify(settings) {
       if (this.destroyed || this.busy) return
       this.busy = true
       this.busySince = Date.now()
       const seq = (this.seq += 1)
       const startedAt = this.busySince
       this.lastTry = startedAt
+      let usedCoords = null
       this.coordsOf()
         .then((coords) => {
           if (!coords) throw new Error('no coordinates')
           if (this.destroyed || this.seq !== seq) return null
+          usedCoords = coords
           return this.request(
             { method: 'WEATHER_GET', params: { lat: coords.lat, lon: coords.lon } },
             { timeout: 30000 },
@@ -77,17 +82,26 @@ AppService(
         })
         .then((reply) => {
           if (!reply || this.destroyed || this.seq !== seq) return
-          if (!reply.ok || !reply.data) throw new Error('weather request failed')
+          if (!reply.ok || !reply.data) {
+            saveLastError((reply && reply.error) || 'weather request failed')
+            throw new Error('weather request failed')
+          }
           refreshStore()
           const previous = loadForecast()
           // A newer forecast saved by the watch page stays on the watch.
           if (previous && previous.savedAt && previous.savedAt > startedAt) return
           const stored = saveForecast(reply.data)
-          const events = newAlertEvents(previous, stored)
-          if (events.length) this.notifyEvents(events, lang)
+          if (usedCoords) savePlaceForecast(usedCoords.lat, usedCoords.lon, stored)
+          const events = newAlertEventsAtLevel(previous, stored, settings.minSeverity)
+          if (events.length && !inQuietHours(Date.now(), settings.quiet)) {
+            this.notifyEvents(events, settings.lang)
+          }
         })
-        .catch(() => {
-          // Offline or no position: try again after RETRY_MS.
+        .catch((error) => {
+          if (error && error.message && error.message !== 'weather request failed' && error.message !== 'no coordinates') {
+            saveLastError(error.message)
+          }
+          // Offline or no position: try again after the retry wait.
         })
         .then(() => {
           if (this.seq === seq) {

@@ -9,10 +9,6 @@ export function getStore() {
   return store
 }
 
-export function setStore(next) {
-  store = next
-}
-
 export function refreshStore() {
   store = new LocalStorage()
 }

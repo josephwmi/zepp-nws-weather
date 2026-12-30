@@ -1,19 +1,17 @@
 // Display units. A forecast keeps the units of the provider that answered:
 // NWS gives °F and mph, Open-Meteo gives °C and km/h. The `units` setting can
-// override them: 'auto' keeps the provider units, 'f' shows °F and mph, and
-// 'c' shows °C and km/h.
+// override them: 'auto' keeps the provider units, 'f' shows °F, and 'c' shows
+// °C. The `wind` setting chooses the wind unit separately: 'auto' follows the
+// temperature unit (mph with °F, km/h with °C), or a fixed unit.
 
 export const UNITS = ['auto', 'f', 'c']
-
-export function isUnits(value) {
-  return UNITS.indexOf(value) >= 0
-}
+export const WIND_UNITS = ['auto', 'mph', 'km/h', 'm/s', 'kn']
 
 /**
  * Converters for the screen. `forecast.unit` is the provider unit, for example
  * { temp: 'F', wind: 'mph' }.
  */
-export function displayUnits(forecast, setting) {
+export function displayUnits(forecast, setting, windSetting) {
   const provider = (forecast && forecast.unit) || { temp: 'F', wind: 'mph' }
   const fromF = provider.temp !== 'C'
   const wantC = setting === 'c' ? true : setting === 'f' ? false : provider.temp === 'C'
@@ -23,24 +21,29 @@ export function displayUnits(forecast, setting) {
     : fromF
       ? (value) => convert(value, (n) => ((n - 32) * 5) / 9)
       : (value) => convert(value, (n) => (n * 9) / 5 + 32)
-  const fromMph = provider.wind !== 'km/h'
-  const wantKmh = wantC
-  const speed = fromMph !== wantKmh
-    ? (value) => round(value)
-    : fromMph
-      ? (value) => convert(value, (n) => n * 1.609344)
-      : (value) => convert(value, (n) => n / 1.609344)
+  // Wind speed is converted through km/h.
+  const fromKmh = provider.wind === 'km/h'
+  const kmhOf = (value) => convert(value, (n) => (fromKmh ? n : n * 1.609344))
+  const wanted = WIND_UNITS.indexOf(windSetting) > 0 ? windSetting : wantC ? 'km/h' : 'mph'
+  const speed = speedConverter(kmhOf, wanted)
   // Rain amounts come from Open-Meteo in millimetres. Show inches together
   // with °F, and millimetres together with °C.
   const imperial = !wantC
   return {
     temp: wantC ? 'C' : 'F',
-    wind: wantKmh ? 'km/h' : 'mph',
+    wind: wanted,
     rain: imperial ? 'in' : 'mm',
     tempOf: temp,
     speedOf: speed,
     rainText: (value) => rainTextOf(value, imperial),
   }
+}
+
+function speedConverter(kmhOf, wanted) {
+  if (wanted === 'mph') return (value) => convert(kmhOf(value), (n) => n / 1.609344)
+  if (wanted === 'm/s') return (value) => convert(kmhOf(value), (n) => n / 3.6)
+  if (wanted === 'kn') return (value) => convert(kmhOf(value), (n) => n / 1.852)
+  return kmhOf
 }
 
 function rainTextOf(value, imperial) {
